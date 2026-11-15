@@ -16,5 +16,5 @@
 (function (global) {
   'use strict';
   global.SEC2_RELEASE = 5;
-  global.SEC2_BUILD = '20261115-194433';
+  global.SEC2_BUILD = '20261115-204425';
 })(typeof window !== 'undefined' ? window : globalThis);

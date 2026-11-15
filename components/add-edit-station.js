@@ -54,23 +54,29 @@
     SHARED_EDIT: 'يظهر التعديل عند جميع المستخدمين خلال دقيقتين كحد أقصى',
     LEAVE: 'عملية الحفظ لسه ما خلصت',
     // (15 نوفمبر، قواعد محمد) شكل الرقم يحدد الجدول — بنفس نص رسائل الخادم / the id's shape decides the table — the server's wording
-    DIST_DIGITS_ONLY: 'رقم محطة التوزيع أرقام فقط — إن كان رمز محطة تحويل فاختر النوع «تحويل»',
-    SUB_NEEDS_LETTER: 'رمز محطة التحويل فيه حروف — الرقم وحده محطة توزيع، فاختر النوع «توزيع»',
+    DIST_DIGITS_ONLY: 'رقم محطة التوزيع أرقام، ويُسمح بحرف واحد بعدها لخلية الربط (مثل 1111 A) — إن كان رمز محطة تحويل فاختر النوع «تحويل»',
+    SUB_NEEDS_LETTER: 'رمز محطة التحويل يبدأ بحروف — الرقم وحده محطة توزيع، فاختر النوع «توزيع»',
+    SUB_SHAPE: 'رمز محطة التحويل حروف، ويُسمح برقم تسلسل واحد بعدها (مثل IC 1)',
     SUB_IS_SWITCH: 'هذا رقم سكينة هوائية — اختر النوع «سكينة هوائية»'
   };
 
-  /* (15 نوفمبر) النوع من شكل الرقم: سكينة (BS/LBS ثم أرقام) ← سكينة، فيه حرف ← تحويل، غير ذلك ← توزيع
-   * The type from the id's shape: a switch ← switch, a letter ← substation, otherwise ← distribution */
+  /* (15 نوفمبر، قواعد محمد) نفس قواعد الخادم stationIdShapeError_ — the server's rules:
+   * التوزيع أرقام وحرف واحد بعدها لخلية الربط (1111 A، 9550-A)؛ التحويل حروف أولًا ورقم تسلسل واحد (IC 1، ICY-15)؛
+   * السكينة رمزها الثابت ثم أرقام. distribution = digits + one trailing letter; substation = letters first + one number. */
+  const DIST_ID_RE = /^\d+(-?[A-Z])?$/, SUB_ID_RE = /^\p{L}+(?: \p{L}+)*(?:[ -]?\d+)?$/u;
+  function code_(id) { return TI.normalizeCode(id || '').replace(/[۰-۹]/g, function (d) { return String(d.charCodeAt(0) - 1776); }).replace(/\s+/g, ' ').trim(); }
+  /* النوع من شكل الرقم: سكينة ← سكينة، يبدأ بحرف ← تحويل، غير ذلك ← توزيع — the type from the id's shape */
   function typeFromId_(id) {
     if (Q.switchParts(id)) return SWITCH;
-    return /\p{L}/u.test(TI.normalizeCode(id || '')) ? 'تحويل' : 'توزيع';
+    return /^\p{L}/u.test(code_(id)) ? 'تحويل' : 'توزيع';
   }
-  /* خطأ الشكل حسب النوع أو '' (نفس قواعد الخادم stationIdShapeError_) — the shape error for the type, or '' (the server's rules) */
+  /* خطأ الشكل حسب النوع أو '' — the shape error for the type, or '' */
   function shapeError_(type, id) {
-    const compact = TI.normalizeCode(id).replace(/\s+/g, '');
-    if (type === 'توزيع') return Q.switchParts(id) || /^\d+$/.test(compact) ? '' : MSG.DIST_DIGITS_ONLY;
+    const c = code_(id), compact = c.replace(/ /g, '');
+    if (type === 'توزيع') return Q.switchParts(id) || DIST_ID_RE.test(compact) ? '' : MSG.DIST_DIGITS_ONLY;
     if (Q.switchParts(id)) return MSG.SUB_IS_SWITCH;
-    return /\p{L}/u.test(compact) ? '' : MSG.SUB_NEEDS_LETTER;
+    if (/^\d/.test(compact)) return MSG.SUB_NEEDS_LETTER;
+    return SUB_ID_RE.test(c) ? '' : MSG.SUB_SHAPE;
   }
   const NOFILL = ' autocomplete="new-password" data-lpignore="true" data-form-type="other" autocorrect="off" autocapitalize="off" spellcheck="false"';
   const CLOSE_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
