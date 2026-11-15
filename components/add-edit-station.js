@@ -52,8 +52,26 @@
     // متى يراها الآخرون (اختيار محمد 16 أكتوبر: الثقة بالنسخة المحلية دقيقتان) — when others see it (local trust window: 2 minutes)
     SHARED_ADD: 'تظهر الإضافة عند جميع المستخدمين خلال دقيقتين كحد أقصى',
     SHARED_EDIT: 'يظهر التعديل عند جميع المستخدمين خلال دقيقتين كحد أقصى',
-    LEAVE: 'عملية الحفظ لسه ما خلصت'
+    LEAVE: 'عملية الحفظ لسه ما خلصت',
+    // (15 نوفمبر، قواعد محمد) شكل الرقم يحدد الجدول — بنفس نص رسائل الخادم / the id's shape decides the table — the server's wording
+    DIST_DIGITS_ONLY: 'رقم محطة التوزيع أرقام فقط — إن كان رمز محطة تحويل فاختر النوع «تحويل»',
+    SUB_NEEDS_LETTER: 'رمز محطة التحويل فيه حروف — الرقم وحده محطة توزيع، فاختر النوع «توزيع»',
+    SUB_IS_SWITCH: 'هذا رقم سكينة هوائية — اختر النوع «سكينة هوائية»'
   };
+
+  /* (15 نوفمبر) النوع من شكل الرقم: سكينة (BS/LBS ثم أرقام) ← سكينة، فيه حرف ← تحويل، غير ذلك ← توزيع
+   * The type from the id's shape: a switch ← switch, a letter ← substation, otherwise ← distribution */
+  function typeFromId_(id) {
+    if (Q.switchParts(id)) return SWITCH;
+    return /\p{L}/u.test(TI.normalizeCode(id || '')) ? 'تحويل' : 'توزيع';
+  }
+  /* خطأ الشكل حسب النوع أو '' (نفس قواعد الخادم stationIdShapeError_) — the shape error for the type, or '' (the server's rules) */
+  function shapeError_(type, id) {
+    const compact = TI.normalizeCode(id).replace(/\s+/g, '');
+    if (type === 'توزيع') return Q.switchParts(id) || /^\d+$/.test(compact) ? '' : MSG.DIST_DIGITS_ONLY;
+    if (Q.switchParts(id)) return MSG.SUB_IS_SWITCH;
+    return /\p{L}/u.test(compact) ? '' : MSG.SUB_NEEDS_LETTER;
+  }
   const NOFILL = ' autocomplete="new-password" data-lpignore="true" data-form-type="other" autocorrect="off" autocapitalize="off" spellcheck="false"';
   const CLOSE_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
 
@@ -169,8 +187,9 @@
     const sw = type === SWITCH, id = form.f('id');
     form.r('sw').hidden = !sw;
     form.r('idlabel').textContent = sw ? 'رقم السكينة' : 'رقم المحطة';
-    id.placeholder = sw ? 'مثال: 150' : 'مثال: 39070';
-    id.inputMode = sw ? 'numeric' : 'text';
+    // (15 نوفمبر) التوزيع أرقام فقط ← لوحة الأرقام، والتحويل ← لوحة الحروف / distribution ← the number pad, substations ← letters
+    id.inputMode = type === 'تحويل' ? 'text' : 'numeric';
+    id.placeholder = sw ? 'مثال: 150' : type === 'تحويل' ? 'مثال: IC 1' : 'مثال: 39070';
     if (sw) id.value = id.value.replace(/[^0-9]/g, '');
     form.r('submit').textContent = sw ? 'حفظ السكينة' : 'حفظ المحطة';
     form.r('title').textContent = sw ? '+ إضافة سكينة هوائية' : '+ إضافة محطة جديدة';
@@ -275,6 +294,7 @@
       if (sw && !num) return MSG.SWITCH_ID_REQUIRED;
       const id = sw ? Q.switchId(form.prefix, num) : typed;
       if (!id) return MSG.ID_REQUIRED;
+      if (!sw) { const shape = shapeError_(form.type, id); if (shape) return shape; } // (15 نوفمبر) لا شيء في الجدول الآخر / nothing in the other table
       if (dist && !region) return MSG.REGION_REQUIRED;
       if (!at) return MSG.ADD_COORDS;
       const type = sw ? 'توزيع' : form.type;
@@ -381,12 +401,16 @@
   function openAdd(prefillId) {
     if (saving) return;
     close();
-    if (add.r('success').hidden === false) { clearFields_(add); setType_(add, 'توزيع'); resetPreview_(add, null); }
-    if (prefillId !== undefined && prefillId !== null) {
+    if (add.r('success').hidden === false) { clearFields_(add); resetPreview_(add, null); }
+    // (15 نوفمبر، محطات حُفظت في الجدول الخطأ) لا يبقى نوع إضافة سابقة: النوع من الرقم المقترح، وبلا رقم «توزيع» دائمًا
+    // no type left from a previous add: the type comes from the suggested id, and without one it's always «توزيع»
+    const has = prefillId !== undefined && prefillId !== null && String(prefillId).trim() !== '';
+    setType_(add, has ? typeFromId_(prefillId) : 'توزيع');
+    if (has) {
       // «+ إضافة سكينة» من بحث «BS-150» ← النوع والرمز والرقم جاهزة — from a «BS-150» search ← type, prefix and number ready
       const p = Q.switchParts(prefillId);
-      if (p) { setType_(add, SWITCH); setPrefix_(add, p.prefix); add.f('id').value = p.num; }
-      else { if (add.type === SWITCH) setType_(add, 'توزيع'); add.f('id').value = TI.normalizeCode(prefillId); }
+      if (p) { setPrefix_(add, p.prefix); add.f('id').value = p.num; }
+      else add.f('id').value = TI.normalizeCode(prefillId);
     }
     add.el.classList.add('show');
     ensureMap_(add);
