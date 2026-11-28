@@ -471,6 +471,9 @@
     if (!loggedIn()) { status.setNote('سجّل دخول أولًا لاستخدام تحديث البيانات'); global.setTimeout(function () { status.clearNote(); }, 4000); return; }
     if (SYNC.state().loading || header.refreshButton.disabled) return; // تحميل جارٍ ← لا شيء (V1) / a load is running ← nothing (V1)
     header.refreshButton.disabled = true; header.refreshButton.classList.add('spinning');
+    // (28 نوفمبر، طلب محمد) «تحديث الآن» يقرأ الإصدار المنشور أيضًا (sw.js من GitHub بلا كلفة على الخادم): إصدار أحدث ← بطاقة التحديث
+    // «update now» also reads the published release (sw.js from GitHub, no server cost): a newer one ← the update card
+    if (global.SecPWA && global.SecPWA.checkForUpdate) global.SecPWA.checkForUpdate();
     // (21 أكتوبر) التحميل الحقيقي يبدأ فورًا بنفس آلية الرئيسية؛ إعادة بناء فهرس الخادم بالتوازي لا قبله (كانت تؤخر البدء
     // عشرات الثواني فيبدو الزر يدور شكليًا) — the real load starts at once; the server index rebuild runs alongside, not before
     const loaded = SYNC.state().loaded;
@@ -528,6 +531,8 @@
   function autoSync_() {
     if (autoRunning) return;
     autoRunning = true;
+    // (28 نوفمبر، طلب محمد) والتحديث التلقائي يفحص الإصدار المنشور (فحص كل 5 دقائق على الأكثر) — the automatic update checks the release too
+    if (global.SecPWA && global.SecPWA.checkIfDue) global.SecPWA.checkIfDue();
     SYNC.sync().catch(function () { return null; }).then(function () { autoRunning = false; pendingDueAt = SYNC.state().pending ? Date.now() + AUTO_MS : 0; paintSync_(); });
   }
   let lastSyncKind = '';

@@ -103,7 +103,7 @@
         '<div><span>باقي لبلوغ <bdi>' + target + '%</bdi></span><b>' + (reached ? 'تم ✓' : show_(u.needed) + ' عضو') + '</b></div>' +
         '<div><span>الإجبار</span><b>' + esc(force) + '</b></div></div>' +
       '<div class="upd-note">' + (u.forceAt ? 'الإجبار ' + (u.forced ? 'منذ ' : 'في ') + esc(D.dualDateTime(new Date(u.forceAt))) + ' أو عند بلوغ ' + target + '% — أيهما أسبق' : '') +
-        (u.graceStartAt ? ' — بدأت مهلة منع الكتابة من النسخ الأقدم' : '') + '. الأعضاء النشطون = من استخدم الموقع خلال آخر 7 أيام' +
+        (u.graceStartAt ? ' — بدأت مهلة منع الكتابة من النسخ الأقدم' : '') + '. ' + (u.basis === 'members' ? 'من كل الأعضاء بحالة «نشط»: المحدَّث = الإصدار الأحدث بالضبط' + (u.older != null ? ' — إصدار أقدم: ' + show_(u.older) + '، بلا إصدار: ' + show_(u.blank) : '') : 'الأعضاء النشطون = من استخدم الموقع خلال آخر 7 أيام') +
         (u.checkedAt ? '، آخر حساب ' + esc(D.relativeTime(u.checkedAt)) : '') + '.</div></div>';
   }
   function show_(v) { const n = num_(v); return n === null ? '—' : String(n); }

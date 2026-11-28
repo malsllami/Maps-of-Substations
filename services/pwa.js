@@ -213,6 +213,8 @@
 
   global.SecPWA = {
     register: register, checkForUpdate: checkForUpdate, applyUpdate: applyUpdate, onChange: onChange,
+    // (28 نوفمبر، طلب محمد) فحص الإصدار من التحديث التلقائي للمحطات بحد أدنى 5 دقائق بين فحصين — from the automatic stations update
+    checkIfDue: periodicCheck_,
     activeBuild: activeBuild, waitingBuild: waitingBuild, pageBuild: function () { return global.SEC2_BUILD || null; },
     waitingRelease: waitingRelease, pageRelease: function () { return global.SEC2_RELEASE || null; }, versionInfo: versionInfo,
     state: function () { return state; },
