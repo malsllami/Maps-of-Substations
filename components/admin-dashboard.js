@@ -279,9 +279,9 @@
           }).join('') || '<div class="coming-soon">' + MSG.NONE + '</div>') +
           // كل المشاكل بكل درجاتها: الدرجة الحالية والحالة والأعضاء المختلفون والمرات منفصلة (مواصفات محمد 16 أكتوبر)
           // Every problem at every level: current level, status, distinct members and occurrences kept separate
-          // (21 نوفمبر، النموذج 1) كل مشكلة سطر بشريط جانبي أحمر «خطأ مهم» أو أصفر «تنبيه»، الأحدث أولًا
-          // each problem a row with a red «important error» or yellow «alert» side stripe, newest first
-          (problems.length ? '<div class="log-problems-title">أحدث المشاكل <span class="prob-legend"><i class="is-red"></i>خطأ مهم <i class="is-yellow"></i>تنبيه</span></div>' +
+          // (21 نوفمبر، النموذج 1) كل مشكلة سطر بشريط جانبي — (3 ديسمبر) أحمر «خطأ مهم جدًا» أو أصفر «خطأ عابر»، الأحدث أولًا
+          // each problem a row with a red «very important error» or yellow «transient error» side stripe, newest first
+          (problems.length ? '<div class="log-problems-title">أحدث المشاكل <span class="prob-legend"><i class="is-red"></i>خطأ مهم جدًا <i class="is-yellow"></i>خطأ عابر</span></div>' +
             '<div class="prob-list" data-role="problems">' + problems.map(problemRow_).join('') + '</div>' : '') + '</div></div></div>';
       renderAlerts_(d.alertsRecent);
       CARDS.forEach(function (name) { loadCard_(name); });
@@ -290,21 +290,45 @@
      * The alert strip: problems first seen within 72 hours, one strip not cards (Mohammed's decision, 15 Oct) */
     /* الشريط يعرض «حرج جدًا» و«مهم جدًا» فقط (الخادم يصفّيها)، مع عدد الأعضاء المختلفين وعدد المرات منفصلين (16 أكتوبر)
      * The strip shows only «حرج جدًا» and «مهم جدًا» (filtered by the server), with distinct members and occurrences apart */
+    /* (3 ديسمبر، طلب محمد) شريط متحرك: كل خطأ بتفاصيله كاملة (النوع والرسالة والنتيجة ووقت الانقطاع والعودة والمدة والأعضاء)
+     * يتحرك حتى يظهر كله ثم يعود من أوله بلا انقطاع، ويتوقف عند لمسه أو المرور عليه. إن اتسع الشريط لكل شيء يبقى ثابتًا.
+     * A moving ticker: each error with its full details scrolls until all of it shows, then loops seamlessly; touching or
+     * hovering pauses it. If everything fits, it stays still. */
+    const TICKER_PX_PER_SEC = 40; // سرعة قراءة مريحة / a comfortable reading speed
+    function times_(n) { n = Number(n) || 0; return n === 1 ? 'مرة واحدة' : n === 2 ? 'مرتان' : n <= 10 ? n + ' مرات' : n + ' مرة'; }
+    function alertItem_(p) {
+      const first = new Date(p.firstSeen), broke = new Date(p.brokeAt), back = new Date(p.backAt);
+      const parts = [];
+      if (p.outcome) parts.push('النتيجة: ' + p.outcome);
+      if (!isNaN(broke.getTime())) parts.push('الانقطاع: ' + D.time(broke) + (!isNaN(back.getTime()) ? ' — العودة: ' + D.time(back) : ' — لم يُعرف وقت العودة بعد'));
+      if (p.duration) parts.push('المدة: ' + p.duration);
+      if (p.devices && p.devices.length) parts.push('الأجهزة: ' + p.devices.join('، '));
+      return '<span class="alert-item">' + levelBadge_(p.level) + ' ' + (ALERT_ICON[p.category] || '⚠️') +
+        ' <b class="alert-item-cat">' + esc(p.category || '') + ':</b> <span class="alert-item-msg">' + esc(p.message) + '</span>' +
+        (parts.length ? '<span class="alert-item-more">' + esc(parts.join(' · ')) + '</span>' : '') +
+        '<b class="alert-item-count">' + show_(p.members) + ' عضو · ' + times_(p.count) + '</b>' +
+        (isNaN(first.getTime()) ? '' : '<span class="alert-item-age">' + esc(D.relativeTime(first).replace(/^قبل /, 'منذ ')) + '</span>') + '</span>';
+    }
     function renderAlerts_(list) {
       const items = (Array.isArray(list) ? list : []).filter(function (p) { return p && p.message; });
       alerts.hidden = !items.length;
       if (!items.length) { alerts.innerHTML = ''; return; }
-      alerts.innerHTML = '<span class="alert-strip-title">⚠️ أخطاء مهمة تحتاج انتباهك (آخر 72 ساعة): ' + items.length + '</span><div class="alert-strip-items">' + items.map(function (p) {
-        const first = new Date(p.firstSeen);
-        return '<span class="alert-item" title="' + esc(p.category) + ' — ' + esc(p.code || p.source) + ' — ' + esc(p.status || '') + '">' + levelBadge_(p.level) + ' ' + (ALERT_ICON[p.category] || '⚠️') +
-          ' <span class="alert-item-msg">' + esc(p.message) + '</span>' +
-          '<b class="alert-item-count">' + show_(p.members) + ' عضو · ×' + show_(p.count) + '</b>' + (isNaN(first.getTime()) ? '' : '<span class="alert-item-age">' + esc(D.relativeTime(first).replace(/^قبل /, 'منذ ')) + '</span>') + '</span>';
-      }).join('') + '</div>';
+      const row = items.map(alertItem_).join('');
+      alerts.innerHTML = '<span class="alert-strip-title">⚠️ أخطاء مهمة جدًا تحتاج انتباهك (آخر 72 ساعة): ' + items.length + '</span>' +
+        '<div class="alert-strip-items" data-role="ticker"><div class="alert-track"><div class="alert-run">' + row + '</div></div></div>';
+      // بعد الرسم: يتحرك فقط إن لم يتسع، بنسخة ثانية ملاصقة للدوران المتصل — after layout: moves only if it overflows
+      global.requestAnimationFrame(function () {
+        const box = alerts.querySelector('[data-role="ticker"]'), track = box && box.firstChild, run = track && track.firstChild;
+        if (!run || run.scrollWidth <= box.clientWidth + 2) return;
+        const copy = run.cloneNode(true); copy.setAttribute('aria-hidden', 'true'); track.appendChild(copy);
+        track.style.setProperty('--ticker-dur', Math.max(12, Math.round(run.scrollWidth / TICKER_PX_PER_SEC)) + 's');
+        box.classList.add('is-moving');
+      });
     }
     /* (21 نوفمبر) سطر مشكلة: الشريط بلونها، والعنوان، والنتيجة (العودة والمدة)، ثم الرمز والأعضاء والمرات وآخر ظهور
      * A problem row: the stripe in its color, the title, the outcome (return and duration), then code, members, count, last seen */
     function problemRow_(p) {
-      const red = p && (p.color ? p.color === 'red' : ['حرج جدًا', 'مهم جدًا', 'خطأ مهم'].indexOf(p.level || p.base) !== -1);
+      const red = p && (p.color ? p.color === 'red' : ['حرج جدًا', 'مهم جدًا', 'خطأ مهم', 'خطأ مهم جدًا'].indexOf(p.level || p.base) !== -1);
       const last = new Date(p && p.lastSeen), broke = new Date(p && p.brokeAt), back = new Date(p && p.backAt);
       const times = !isNaN(broke.getTime()) ? '<span class="prob-times"><span class="prob-broke">⛔ ' + esc(D.time(broke)) + '</span>' +
         (!isNaN(back.getTime()) ? '<span class="prob-back">↺ ' + esc(D.time(back)) + '</span>' : '<span class="prob-open">لم يُعرف وقت العودة بعد</span>') +
@@ -313,12 +337,12 @@
         '<div class="prob-title">' + (ALERT_ICON[p.category] || '') + ' ' + esc(p.message) + '</div>' +
         (p.outcome ? '<div class="prob-outcome">' + esc(p.outcome) + '</div>' : '') + times +
         '<div class="prob-sub">' + esc(p.code || p.source) + (p.devices && p.devices.length ? ' · ' + esc(p.devices.join('، ')) : '') + '</div></div>' +
-        '<div class="prob-side"><span class="prob-level">' + esc(red ? 'خطأ مهم' : 'تنبيه') + '</span><span class="mono">' + show_(p.members) + ' عضو · ×' + show_(p.count) + '</span>' +
+        '<div class="prob-side"><span class="prob-level">' + esc(red ? 'خطأ مهم جدًا' : 'خطأ عابر') + '</span><span class="mono">' + show_(p.members) + ' عضو · ×' + show_(p.count) + '</span>' +
         (isNaN(last.getTime()) ? '' : '<span>' + dateCell(last) + ' ' + esc(D.time(last)) + '</span>') + '</div></div>';
     }
     /* شارة الدرجة — the severity badge */
     function levelBadge_(level) {
-      const cls = { 'خطأ مهم': 'lv-critical', 'تنبيه': 'lv-mid', 'حرج جدًا': 'lv-critical', 'مهم جدًا': 'lv-high', 'مهم': 'lv-mid', 'منخفض': 'lv-low' }[level] || 'lv-mid';
+      const cls = { 'خطأ مهم جدًا': 'lv-critical', 'خطأ عابر': 'lv-mid', 'خطأ مهم': 'lv-critical', 'تنبيه': 'lv-mid', 'حرج جدًا': 'lv-critical', 'مهم جدًا': 'lv-high', 'مهم': 'lv-mid', 'منخفض': 'lv-low' }[level] || 'lv-mid';
       return '<span class="lv-badge ' + cls + '">' + esc(level || '—') + '</span>';
     }
     function section_(name, title, badge) {

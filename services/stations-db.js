@@ -155,6 +155,12 @@
   function createFullLoad() {
     let stations = [], version = null, total = null, done = false;
     return {
+      /* (3 ديسمبر) البدء من دفعات محفوظة في الجهاز: { stations, version, total } — start from batches saved on the device */
+      seed: function (saved) {
+        if (!saved || !Array.isArray(saved.stations) || saved.version == null) return false;
+        stations = saved.stations.slice(); version = String(saved.version); total = typeof saved.total === 'number' ? saved.total : null; done = false;
+        return true;
+      },
       /* الإزاحة التالية المطلوبة — The next offset to request */
       nextOffset: function () { return done ? null : stations.length; },
       /* يُرجع: 'added' | 'duplicate' (دفعة وصلت من قبل) | 'restart' (تغيّر الإصدار ← ابدأ من 0) | 'invalid' | 'gap'
@@ -232,7 +238,75 @@
     return !!stored && serverVersion != null && stored.version === String(serverVersion);
   }
 
+  /* ===== (3 ديسمبر، طلب محمد) الدفعات الواصلة محفوظة في الجهاز: إغلاق التطبيق أثناء التحميل لا يعيده من الصفر =====
+   * كل دفعة سجل مستقل «partial-<الإزاحة>» وسجل وصف «partial-meta» (الإصدار والعدد الكلي والإزاحات). لا تمس النسخة المعتمدة.
+   * فشل الحفظ (ذاكرة ممتلئة) لا يوقف التحميل — يُستكمل من الذاكرة كما كان.
+   * Each arrived batch is its own record plus a meta record; the committed copy is never touched. A failed save (full storage)
+   * never stops the load — it resumes from memory as before. */
+  const PARTIAL_META = 'partial-meta', PARTIAL_PREFIX = 'partial-';
+  function tx_(mode, fn) {
+    return open_().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        const tx = db.transaction(STORE, mode); let out;
+        tx.oncomplete = function () { resolve(out); };
+        tx.onabort = function () { reject(tx.error || new Error('أُلغيت العملية')); };
+        fn(tx.objectStore(STORE), function (v) { out = v; });
+      });
+    });
+  }
+  /* دفعة واحدة بعد قبولها — one batch after it was accepted */
+  function savePartial(offset, stations, version, total) {
+    return serial_(function () {
+      return tx_('readwrite', function (st) {
+        const metaReq = st.get(PARTIAL_META);
+        metaReq.onsuccess = function () {
+          let meta = metaReq.result;
+          if (!meta || meta.version !== String(version)) meta = { key: PARTIAL_META, version: String(version), total: total, offsets: [] };
+          if (meta.offsets.indexOf(offset) === -1) meta.offsets.push(offset);
+          meta.total = total; meta.savedAt = Date.now();
+          st.put({ key: PARTIAL_PREFIX + offset, offset: offset, stations: stations });
+          st.put(meta);
+        };
+      });
+    });
+  }
+  /* الدفعات المحفوظة متصلة من الصفر ← { stations, version, total } أو null — the saved batches, contiguous from zero */
+  function readPartial() {
+    return tx_('readonly', function (st, done) {
+      const metaReq = st.get(PARTIAL_META);
+      metaReq.onsuccess = function () {
+        const meta = metaReq.result;
+        if (!meta || !Array.isArray(meta.offsets) || !meta.offsets.length) return done(null);
+        const offsets = meta.offsets.slice().sort(function (a, b) { return a - b; }), parts = [];
+        let left = offsets.length;
+        offsets.forEach(function (off, i) {
+          const r = st.get(PARTIAL_PREFIX + off);
+          r.onsuccess = function () {
+            parts[i] = r.result;
+            if (--left) return;
+            const all = []; let next = 0;
+            for (let j = 0; j < parts.length; j++) {
+              if (!parts[j] || parts[j].offset !== next || !Array.isArray(parts[j].stations)) break; // فجوة ← نتوقف عندها / a gap ← stop there
+              for (let k = 0; k < parts[j].stations.length; k++) all.push(parts[j].stations[k]);
+              next = all.length;
+            }
+            done(all.length ? { stations: all, version: meta.version, total: meta.total } : null);
+          };
+        });
+      };
+    });
+  }
+  /* مسح الدفعات المحفوظة (بعد الاعتماد، أو تغيّر الإصدار، أو «مسح البيانات المؤقتة») — clear the saved batches */
+  function clearPartial() {
+    return serial_(function () {
+      return tx_('readwrite', function (st) {
+        st.delete(global.IDBKeyRange.bound(PARTIAL_PREFIX, PARTIAL_PREFIX + '\uffff'));
+      });
+    });
+  }
+
   global.SecStationsDB = {
+    savePartial: savePartial, readPartial: readPartial, clearPartial: clearPartial,
     read: read, commit: commit, clear: clear, createFullLoad: createFullLoad,
     applyUpdates: applyUpdates, buildSync: buildSync, isCurrent: isCurrent
   };

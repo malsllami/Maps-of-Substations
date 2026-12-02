@@ -55,6 +55,7 @@
       SETTINGS_LISTS: PREFIX + 'settings-lists',         // آخر نسخة من قوائم الإعدادات للعمل بلا إنترنت / last settings lists for offline use
       STATIONS_META: PREFIX + 'stations-meta',           // وصف النسخة المحلية (الإصدار، العدد، وقت المزامنة) / the local copy's description
       STATIONS_LOAD_LOG: PREFIX + 'stations-load-log',   // سجل التحميل والمزامنة / load and sync log
+      STORAGE_FULL_LOGGED: PREFIX + 'storage-full-logged', // (3 ديسمبر) يوم آخر صف «ذاكرة الجوال ممتلئة» / the day of the last full-storage row
       STATIONS_ISSUES_LOG: PREFIX + 'stations-issues-log', // سجل الإخفاقات / failures log
       RECENT_STATIONS: PREFIX + 'recent-stations',       // «آخر المحطات» (ساعتان) / «recent stations» (two hours)
       SW_RELOAD: PREFIX + 'sw-reload',                   // وقت آخر إعادة تحميل بعد تحديث عامل الخدمة (sessionStorage) — منع الحلقة / last reload after a SW update — loop guard

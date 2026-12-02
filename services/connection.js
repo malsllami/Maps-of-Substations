@@ -137,9 +137,9 @@
   function writeIncidents_(list) {
     try { if (list.length) localStorage.setItem(INCIDENTS_KEY, JSON.stringify(list.slice(-10))); else localStorage.removeItem(INCIDENTS_KEY); } catch (e) { /* محظور / blocked */ }
   }
-  function openIncident_(id, kind, brokeAt) {
+  function openIncident_(id, kind, brokeAt, action) {
     const list = readIncidents_();
-    list.push({ id: id, kind: kind, brokeAt: brokeAt, run: PAGE_RUN });
+    list.push({ id: id, kind: kind, brokeAt: brokeAt, run: PAGE_RUN, action: action || '' });
     writeIncidents_(list);
   }
   /* إكمال صف سابق برقمه: وقت العودة والنتيجة، و fixed = عالجه الكود تلقائيًا (الخادم يحوّله أصفر لأنواع الحل التلقائي فقط)
@@ -154,8 +154,11 @@
     const list = readIncidents_();
     if (!list.length) return;
     list.forEach(function (x) {
-      completeIncident(x.id, endedAt, (x.kind === 'server' ? 'عاد الخادم للرد' : 'عاد الاتصال بالخادم') +
-        (x.run === PAGE_RUN ? '' : ' — رُصدت العودة بعد إعادة فتح التطبيق'));
+      // (3 ديسمبر، قاعدة محمد) عملية يعيدها النظام وحده ثم عاد الاتصال ← صُحّحت تلقائيًا فتصير «خطأ عابر»؛ وتوقف الموقع يبقى «خطأ مهم جدًا»
+      // an operation the system repeats by itself, then the connection returned ← auto-corrected (transient); an outage stays red
+      const fixed = x.kind === 'final' && !!AUTO_RETRIED[x.action];
+      completeIncident(x.id, endedAt, (x.kind === 'server' ? 'عاد الخادم للرد' : fixed ? 'صُحّح تلقائيًا: عاد الاتصال بالخادم ويعيد النظام «' + actionAr_(x.action) + '» وحده' : 'عاد الاتصال بالخادم') +
+        (x.run === PAGE_RUN ? '' : ' — رُصدت العودة بعد إعادة فتح التطبيق'), fixed);
     });
     writeIncidents_([]);
   }
@@ -265,6 +268,33 @@
     try { const x = new URL(u); return x.host + x.pathname; } catch (e) { return String(u || '').split('?')[0].slice(0, 120); }
   }
   function sec_(ms) { return (ms / 1000).toFixed(1) + ' ث'; }
+  /* (3 ديسمبر، طلب محمد) رسائل السجل بالعربي الواضح بلا رموز: اسم العملية كما يفهمها المدير، والمدة بالدقائق والثواني
+   * The log messages in plain Arabic, no codes: the operation as the admin understands it, durations in minutes and seconds */
+  const ACTION_AR = {
+    ping: 'فحص الاتصال بالخادم', getUpdateInfo: 'قراءة ما الجديد في التحديث', getDataVersion: 'فحص إصدار بيانات المحطات',
+    getSettingsLists: 'قراءة قوائم الإعدادات', getAdminContactInfo: 'قراءة بيانات التواصل مع المدير', getStats: 'قراءة الإحصائيات',
+    getMemberProfileLite: 'قراءة ملف العضو', getAllStations: 'تحميل نسخة المحطات الكاملة', getUpdatedStationsSince: 'تحديث نسخة المحطات (الجديد فقط)',
+    searchStation: 'البحث عن محطة', getNearbyStations: 'البحث عن المحطات القريبة', getFeederStations: 'قراءة محطات المغذي',
+    loginByPhone: 'تسجيل الدخول برقم الجوال', generateLoginChallenge: 'بدء الدخول بالبصمة', generateRegisterChallenge: 'بدء تسجيل البصمة',
+    verifyAssertion: 'التحقق من البصمة', refreshIdentityToken: 'تجديد جلسة الدخول', addNewStation: 'إضافة محطة', updateCoordinates: 'تعديل محطة',
+    deleteStation: 'حذف محطة', registerUser: 'تسجيل عضو جديد', registerCredential: 'حفظ بصمة الجهاز', updateMemberProfile: 'تعديل الملف الشخصي',
+    clearSearchCache: 'تحديث فهرس البحث في الخادم', getOperationsDashboard: 'فتح لوحة المدير', getMyProfile: 'قراءة «حسابي»'
+  };
+  function actionAr_(a) { return ACTION_AR[a] || String(a || 'طلب'); }
+  // عمليات يعيدها النظام وحده (فحص دوري أو استكمال تلقائي): فشلها ثم عودة الاتصال = صُحّح تلقائيًا ← «خطأ عابر»
+  // operations the system repeats by itself: their failure followed by the connection's return = auto-corrected ← transient
+  const AUTO_RETRIED = { ping: 1, getUpdateInfo: 1, getDataVersion: 1, getStats: 1, getAllStations: 1, getUpdatedStationsSince: 1, getSettingsLists: 1, getMemberProfileLite: 1 };
+  function dur_(ms) {
+    const s = Math.max(0, Math.round(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+    const parts = [];
+    // العدد والمعدود بالعربي الصحيح: ساعة، ساعتان، 3 ساعات، 11 ساعة — Arabic number agreement
+    const say = function (n, one, two, few, many) { return n === 1 ? one : n === 2 ? two : n <= 10 ? n + ' ' + few : n + ' ' + many; };
+    if (h) parts.push(say(h, 'ساعة', 'ساعتين', 'ساعات', 'ساعة'));
+    if (m) parts.push(say(m, 'دقيقة', 'دقيقتين', 'دقائق', 'دقيقة'));
+    if (r || !parts.length) parts.push(r === 0 ? '0 ثانية' : say(r, 'ثانية', 'ثانيتين', 'ثوانٍ', 'ثانية'));
+    return parts.join(' و');
+  }
+  function clockAt_(ms) { return new Date(ms).toLocaleTimeString('en-GB', { hour12: false }); }
   /* نوع الفشل مختصرًا لعمود «نوع الفشل» ولرمز المشكلة — the failure kind, short, for the column and the problem code */
   function failKind_(a) {
     return !a ? '' : a.kind === 'http' ? 'صفحة HTTP ' + a.status : a.kind === 'timeout' ? 'انتهاء المهلة'
@@ -351,8 +381,11 @@
     const span = endedAt - netDownSince - (pausedNow_() - netPausedAt), brokeAt = netDownSince;
     netDownSince = null;
     if (span < LOG.DOWN || leavingPage) return;
-    queueError_('client/net-down', 'انقطاع شبكة الجوال: ' + sec_(span), 'الجوال بلا إنترنت (لا يصل حتى لموقعنا على GitHub) | مدة الاستخدام أثناء الانقطاع: ' + sec_(span),
-      { action: 'الاتصال', failKind: 'لا إنترنت في الجوال', outcome: 'عاد الاتصال', brokeAt: brokeAt, endedAt: endedAt });
+    // (3 ديسمبر، طلب محمد) «خطأ عابر» بنص صريح أن الانقطاع من شبكة الجوال لا من الموقع — transient, saying plainly it was the phone's network
+    queueError_('client/net-down', 'انقطع الإنترنت في جوال العضو ' + dur_(span) + ' (من ' + clockAt_(brokeAt) + ' إلى ' + clockAt_(endedAt) + ') — الانقطاع من شبكة الجوال وليس من الموقع',
+      'لم يستطع الجوال الوصول لأي موقع على الإنترنت ولا حتى لموقعنا على GitHub، فالعطل في شبكة الجوال أو الباقة أو التغطية، والموقع والخادم كانا يعملان | ' +
+      'مدة الاستخدام أثناء الانقطاع (بلا وقت الخلفية والنوم): ' + dur_(span) + ' | بعد عودة الإنترنت أكمل الموقع عمله وحده',
+      { action: 'الاتصال بالإنترنت من الجوال', failKind: 'شبكة جوال العضو بلا إنترنت', outcome: 'عاد الإنترنت للجوال — ليس عطلًا في الموقع', brokeAt: brokeAt, endedAt: endedAt });
   }
   global.addEventListener('offline', function () { noteNetDown_(Date.now()); });
 
@@ -370,11 +403,11 @@
       if (leavingPage || finalReported) return;
       if (probeMs === null) { noteNetDown_(start); return; } // الجوال بلا إنترنت / the phone has no internet
       finalReported = true;
-      const id = queueError_('client/final-fail', 'فشل اتصال نهائي: ' + action + ' — ' + whatFailed_(main) + (attempts.length > 1 ? ' (الأصلي والاحتياطي)' : ''),
-        details_(attempts) + ' || فحص شبكة الجوال: سليم (رد الموقع خلال ' + sec_(probeMs) + ')',
-        { action: action, failKind: failKind_(main), outcome: 'فشل بعد ' + sec_(incidentMs_(attempts)), brokeAt: start });
-      if (lastOkMs > seenAt) completeIncident(id, lastOkMs, 'عاد الاتصال بالخادم'); // عاد أثناء الفحص / it returned during the check
-      else openIncident_(id, 'final', start);
+      const id = queueError_('client/final-fail', 'فشل الاتصال بالخادم أثناء «' + actionAr_(action) + '»: ' + whatFailed_(main) + (attempts.length > 1 ? ' في الطلب الأصلي والاحتياطي معًا' : ''),
+        details_(attempts) + ' || فحص شبكة الجوال: سليمة (وصل الجوال لموقعنا خلال ' + sec_(probeMs) + ')، فالمشكلة في الوصول لخادم جوجل لا في الجوال',
+        { action: actionAr_(action), failKind: failKind_(main), outcome: 'فشل بعد ' + dur_(incidentMs_(attempts)), brokeAt: start });
+      if (lastOkMs > seenAt) completeIncident(id, lastOkMs, AUTO_RETRIED[action] ? 'صُحّح تلقائيًا: عاد الاتصال بالخادم' : 'عاد الاتصال بالخادم', !!AUTO_RETRIED[action]); // عاد أثناء الفحص / it returned during the check
+      else openIncident_(id, 'final', start, action);
     });
   }
 
@@ -407,9 +440,9 @@
       if (probeMs === null || leavingPage || downReported || downSince === null) return;
       downReported = true;
       const main = attempts[attempts.length - 1];
-      const id = queueError_('client/server-down', 'تعطّل الموقع: الخادم لا يرد منذ ' + sec_(span) + ' (آخر طلب: ' + action + ')',
-        details_(attempts) + ' || فحص شبكة الجهاز: سليم (رد الموقع خلال ' + sec_(probeMs) + ')',
-        { action: action, failKind: failKind_(main), outcome: 'الخادم لا يرد ' + sec_(span), brokeAt: downSince });
+      const id = queueError_('client/server-down', 'توقف الموقع: خادم جوجل لا يرد منذ ' + dur_(span) + ' (آخر عملية: «' + actionAr_(action) + '»)',
+        details_(attempts) + ' || فحص شبكة الجوال: سليمة (وصل الجوال لموقعنا خلال ' + sec_(probeMs) + ')، فالتوقف في الخادم لا في جوال العضو',
+        { action: actionAr_(action), failKind: failKind_(main), outcome: 'الخادم لا يرد منذ ' + dur_(span), brokeAt: downSince });
       openIncident_(id, 'server', downSince); // يُكمَل بوقت العودة / completed with the return time
     });
   }
@@ -432,8 +465,8 @@
   function reportDelay_(action, attempts, how, detailsText, failed) {
     const ms = incidentMs_(attempts);
     if (QUIET_ACTIONS[action] || ms < LOG.DELAY) return;
-    queueError_('client/long-delay', 'تأخير اتصال طويل: ' + action + ' — ' + sec_(ms) + ' (' + how + ')', detailsText,
-      { action: action, failKind: failKind_(failed), outcome: 'نجاح بعد ' + sec_(ms) });
+    queueError_('client/long-delay', 'تأخر الخادم في «' + actionAr_(action) + '» ' + dur_(ms) + ' ثم نجح تلقائيًا (' + how + ')', detailsText,
+      { action: actionAr_(action), failKind: failKind_(failed), outcome: 'صُحّح تلقائيًا: نجح بعد ' + dur_(ms) });
   }
   function reportRecovered(action, original, backup) {
     reportDelay_(action, [original, backup], 'عالجه الطلب الاحتياطي بعد: ' + whatFailed_(original),

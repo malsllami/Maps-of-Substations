@@ -43,6 +43,14 @@
     STOPPED: function (loaded, total) { return 'توقف التحميل عند ' + loaded + (total ? '/' + total : '') + ' — اضغط للمتابعة'; },
     NOT_SAVED: 'تعذّر الحفظ في ذاكرة الجهاز — البيانات تعمل لهذه الجلسة فقط'
   };
+  /* (3 ديسمبر، طلب محمد) الاستكمال التلقائي بعد توقف التحميل الكامل: فور عودة الإنترنت أو الرجوع للتطبيق، وإن بقي الخادم لا يرد
+   * فمحاولات بفواصل متزايدة 1 ثم 2 ثم 5 ثم 10 دقائق، بحد 6 محاولات في الساعة (حماية للحد اليومي المجاني للخادم).
+   * Automatic resume after a stopped full load: when the internet returns or the app comes back, and while the server stays
+   * silent, tries at growing gaps (1, 2, 5, 10 minutes), at most 6 an hour (protecting the server's free daily quota). */
+  const AUTO_RESUME_DELAYS_MS = [60000, 120000, 300000, 600000];
+  const AUTO_RESUME_MAX_PER_HOUR = 6;
+  const ONLINE_SETTLE_MS = 2000; // مهلة قصيرة بعد عودة الإنترنت حتى تستقر الشبكة / a short settle after the internet returns
+  const STORAGE_FULL_RE = /quota|QuotaExceeded|storage|space|المساحة/i;
 
   // ===== الحالة — State =====
   let copy = null;            // { stations, version, lastSync, sizeBytes, savedAt } — النسخة المعتمدة / the committed copy
@@ -56,6 +64,8 @@
   let pendingVersion = null;
   let loading = null;         // { loaded, total } أثناء التحميل / while loading
   let firstLoadFailed = false;
+  let storageFull = false;     // (3 ديسمبر) آخر حفظ فشل لامتلاء ذاكرة الجوال / the last save failed for a full phone storage
+  let autoTimer = 0, autoNextAt = 0, autoStep = 0, autoTries = [];
   let opChain = Promise.resolve();
   let fullLoadRun = null, freshCheck = null, freshCheckAt = 0, initRun = null;
   const listeners = [];
@@ -78,7 +88,7 @@
       loaded: !!copy, count: copy ? copy.stations.length : 0, version: copy ? copy.version : null, lastSync: copy ? copy.lastSync : null,
       sizeBytes: copy ? copy.sizeBytes || 0 : 0, persisted: persisted, store: store, syncedAt: syncedAt ? new Date(syncedAt) : null,
       loading: loading ? Object.assign({}, loading) : null, resumable: loader ? loader.progress() : null, firstLoadFailed: firstLoadFailed,
-      pending: pendingVersion
+      pending: pendingVersion, storageFull: storageFull, autoResumeAt: autoNextAt || null
     };
   }
   function emit_(event, detail) {
@@ -134,8 +144,9 @@
     const open = readCacheIncident_();
     if (!open || !open.id || open.cycle === cycleId_() || !persisted) return; // الحل في دورة لاحقة وبنسخة محفوظة فقط / only in a later cycle with a saved copy
     try { global.localStorage.removeItem(K.CACHE_INCIDENT); } catch (e) { /* محظور / blocked */ }
+    // (3 ديسمبر، قاعدة محمد) ما صحّحه النظام وحده ← «خطأ عابر» مهما كان عدد الدورات — auto-corrected ← transient, whatever the cycle count
     const C = global.SecConnection, next = (open.fails || 1) === 1;
-    if (C && C.completeIncident) C.completeIncident(open.id, Date.now(), next ? 'حُلّت في الدورة التالية' : 'حُلّت بعد ' + open.fails + ' دورات فاشلة', next);
+    if (C && C.completeIncident) C.completeIncident(open.id, Date.now(), 'صُحّح تلقائيًا: ' + (next ? 'نجح في الدورة التالية' : 'نجح بعد ' + open.fails + ' دورات فاشلة'), true);
   }
   function writeMeta_() {
     if (!copy) return;
@@ -157,9 +168,10 @@
         if (back && back.version === rec.version && back.count === stations.length && Array.isArray(back.stations) && back.stations.length === stations.length) {
           saved = true; next.sizeBytes = rec.sizeBytes; next.savedAt = rec.savedAt;
         } else reason = 'النسخة المقروءة من الجهاز لا تطابق المكتوبة';
-      } catch (e) { reason = (e && e.message) || 'تعذّر الحفظ في ذاكرة الجهاز'; }
+      } catch (e) { reason = (e && (e.name === 'QuotaExceededError' ? 'QuotaExceededError: ' : '') + (e.message || '')) || 'تعذّر الحفظ في ذاكرة الجهاز'; }
     } else reason = 'IndexedDB غير متاحة';
     copy = next; persisted = saved;
+    storageFull = !saved && STORAGE_FULL_RE.test(reason);
     return { saved: saved, reason: reason };
   }
 
@@ -205,10 +217,11 @@
 
   // ===== التحميل الكامل — The full load =====
   /* دفعة واحدة بإعادتين (2 ث، 5 ث) فوق الطلب الاحتياطي — One batch with two retries on top of the backup request */
-  async function fetchBatch_(offset) {
+  async function fetchBatch_(offset, onAttempt) {
     const delays = T.BATCH_RETRY_DELAYS_MS;
     for (let i = 0; ; i++) {
       let res = null;
+      if (onAttempt) onAttempt(i + 1, delays.length + 1); // (3 ديسمبر) رقم المحاولة لنص الانتظار / the attempt number for the waiting text
       try { res = await global.SecApi.call('getAllStations', { offset: offset, compact: true }, { phone: true }); } catch (e) { res = null; }
       if (res && res.success && Array.isArray(res.stations)) return res;
       if (i >= delays.length || offline_()) return res && res.error ? { error: res.error } : null;
@@ -228,9 +241,15 @@
   async function fullLoad_(o) {
     cycleNo++; // (21 نوفمبر) دورة جديدة / a new cycle
     if (offline_()) { if (!copy) firstLoadFailed = true; return { ok: false, reason: MSG.NO_DATA_OFFLINE }; }
-    const fl = loader || DB.createFullLoad();
-    const resumed = !!loader;
+    let fl = loader;
+    // (3 ديسمبر) بلا تحميل متوقف في الذاكرة ← الدفعات المحفوظة في الجهاز (بعد إغلاق التطبيق) — none in memory ← the saved batches
+    if (!fl && store === 'idb') {
+      try { const saved = await DB.readPartial(); if (saved) { const f = DB.createFullLoad(); if (f.seed(saved)) fl = f; } } catch (e) { /* يبدأ من الصفر / from zero */ }
+    }
+    const resumed = !!fl;
+    if (!fl) fl = DB.createFullLoad();
     loader = null;
+    stopAutoResume_();
     let restarts = 0, batches = 0;
     const progress_ = function () {
       loading = fl.progress();
@@ -243,14 +262,25 @@
       const cap = (total ? Math.ceil(total / BATCH_SIZE) : 10) + 5;
       if (++batches > cap * (restarts + 1)) { logIssue_('full', 'تجاوز الحد الآمن لعدد الدفعات'); return stop_(fl, 'تجاوز الحد الآمن لعدد الدفعات'); }
       const offset = fl.nextOffset();
-      const res = await fetchBatch_(offset);
+      const totalNow = fl.progress().total;
+      const res = await fetchBatch_(offset, function (attempt, attempts) {
+        // (3 ديسمبر) رقم الدفعة والمحاولة ووقت بدئها: الصفحة تشرح الانتظار الطويل — the batch, attempt and start time for the page
+        loading = Object.assign(fl.progress(), { batch: Math.floor(offset / BATCH_SIZE) + 1, batches: totalNow ? Math.ceil(totalNow / BATCH_SIZE) : null,
+          attempt: attempt, attempts: attempts, batchStartedAt: Date.now() });
+        emit_('attempt');
+      });
       if (!res || res.error) {
         const p = fl.progress();
         logIssue_('full', (res && res.error) || ('فشل تحميل الدفعة عند ' + p.loaded + (p.total ? '/' + p.total : '') + ' بعد إعادة المحاولة — يُستكمل من مكانه'));
         return stop_(fl, (res && res.error) || MSG.STOPPED(p.loaded, p.total));
       }
       const r = fl.add(res, offset);
+      if (r === 'added' && store === 'idb') {
+        // بالخلفية بلا انتظار: الحفظ لا يؤخر طلب الدفعة التالية، وترتيب الكتابة مضمون بطابور القاعدة — in the background, never delaying the next batch
+        DB.savePartial(offset, res.stations.map(toPlain_), res.version, res.totalCount).catch(function () { /* ذاكرة ممتلئة: يكمل من الذاكرة / full storage: continues from memory */ });
+      }
       if (r === 'restart') {
+        if (store === 'idb') { try { await DB.clearPartial(); } catch (e) { /* لا شيء / nothing */ } }
         if (++restarts > MAX_RESTARTS) { logIssue_('full', 'تغيّر إصدار البيانات أثناء التحميل أكثر من ' + MAX_RESTARTS + ' مرات'); return stop_(null, 'تتغير البيانات بالخادم باستمرار — حاول لاحقًا'); }
         progress_(); continue; // من الصفر / from zero
       }
@@ -260,7 +290,9 @@
     const result = fl.result();
     if (!result.ok) { logIssue_('full', result.reason); return stop_(null, result.reason); }
     const c = await commit_(result.stations, result.version, new Date().toISOString());
-    if (!c.saved) logIssue_('full', MSG.NOT_SAVED + ' (' + c.reason + ')');
+    if (store === 'idb') { try { await DB.clearPartial(); } catch (e) { /* لا شيء / nothing */ } }
+    if (!c.saved) notSaved_('full', c.reason);
+    autoStep = 0;
     logLoad_('full');
     markSynced_();
     emit_('loaded');
@@ -270,6 +302,8 @@
   function stop_(fl, reason) {
     loader = fl || null;
     if (!copy) firstLoadFailed = true;
+    loading = null; // (3 ديسمبر) قبل الحدث: الصفحة لا تعرض «جارٍ التحميل» بعد التوقف / before the event: no «loading» text after the stop
+    scheduleAutoResume_();
     emit_('stopped');
     return { ok: false, stopped: true, resumable: !!loader, reason: reason };
   }
@@ -290,7 +324,7 @@
       const built = DB.buildSync(copy, res);
       if (!built.ok) return built.needsFullLoad ? { needsFullLoad: true, reason: built.reason } : { ok: false, reason: built.reason };
       const c = await commit_(built.stations, built.version, built.lastSync);
-      if (!c.saved) logIssue_('sync', MSG.NOT_SAVED + ' (' + c.reason + ')');
+      if (!c.saved) notSaved_('sync', c.reason);
       logLoad_('sync', built.changes);
       markSynced_();
       // المضاف والمعدّل فعلًا — لرسالة «تم تحديث … من تعديلات الزملاء» / really added and modified — for the update message
@@ -298,7 +332,8 @@
       return { ok: true, persisted: c.saved, changes: built.changes };
     });
     if (outcome.needsFullLoad) {
-      logIssue_('sync', (outcome.reason || 'المزامنة تحتاج تحميلًا كاملًا') + ' — تحميل كامل تلقائي');
+      // (3 ديسمبر) بلا سبب = مُسحت النسخة أثناء المزامنة («مسح البيانات المؤقتة») — ليس خطأً / no reason = the copy was cleared meanwhile, not an error
+      if (outcome.reason) logIssue_('sync', outcome.reason + ' — تحميل كامل تلقائي');
       return fullLoad();
     }
     if (!outcome.ok) logIssue_('sync', outcome.reason);
@@ -397,12 +432,53 @@
   function upsert(station) { return local_({ kind: 'upsert', station: station }); }
   function remove(station) { return local_({ kind: 'remove', station: station }); }
 
+  /* (3 ديسمبر) فشل الحفظ: امتلاء ذاكرة الجوال ← «خطأ عابر» مرة واحدة في اليوم لكل جهاز (ليس عطلًا في الموقع)، وغيره كما كان
+   * A failed save: a full phone storage ← one transient row a day per device (not a site fault); anything else as before */
+  function notSaved_(type, reason) {
+    if (!storageFull) { logIssue_(type, MSG.NOT_SAVED + ' (' + reason + ')'); return; }
+    pushLog_(K.STATIONS_ISSUES_LOG, { at: now_(), type: type, result: 'failed', reason: 'ذاكرة الجوال ممتلئة' });
+    const day = new Date().toISOString().slice(0, 10), C = global.SecConnection;
+    if (lsGet_(K.STORAGE_FULL_LOGGED) === day || !C || !C.reportEvent) return;
+    lsSet_(K.STORAGE_FULL_LOGGED, day);
+    C.reportEvent('client/storage-full', 'ذاكرة جوال العضو ممتلئة: لم تُحفظ نسخة المحطات في الجوال — ليس عطلًا في الموقع',
+      'نُزّلت نسخة المحطات كاملة (' + (copy ? copy.stations.length : 0) + ' محطة) وتعمل طوال هذه الجلسة، لكن الجوال رفض حفظها لعدم وجود مساحة كافية، ' +
+      'فتُنزَّل من جديد عند كل فتح للتطبيق حتى يفرّغ العضو مساحة | ظهرت للعضو رسالة تطلب تفريغ مساحة | السبب من الجوال: ' + String(reason).slice(0, 160),
+      { action: type === 'full' ? 'حفظ نسخة المحطات الكاملة في الجوال' : 'حفظ تحديث نسخة المحطات في الجوال', failKind: 'ذاكرة الجوال ممتلئة', outcome: 'تعمل للجلسة فقط — طُلب من العضو تفريغ مساحة' });
+  }
+
+  /* ===== (3 ديسمبر) الاستكمال التلقائي — Automatic resume ===== */
+  function needsResume_() { return !copy && (!!loader || firstLoadFailed); }
+  function loggedIn_() { const S = global.SecSession; try { return !!(S && S.getPhone && S.getPhone()); } catch (e) { return false; } }
+  function stopAutoResume_() { global.clearTimeout(autoTimer); autoTimer = 0; autoNextAt = 0; }
+  function scheduleAutoResume_() {
+    stopAutoResume_();
+    if (!needsResume_() || !loggedIn_()) return;
+    const hourAgo = now_() - 3600000;
+    autoTries = autoTries.filter(function (t) { return t > hourAgo; });
+    let wait = AUTO_RESUME_DELAYS_MS[Math.min(autoStep, AUTO_RESUME_DELAYS_MS.length - 1)];
+    if (autoTries.length >= AUTO_RESUME_MAX_PER_HOUR) wait = Math.max(wait, autoTries[0] + 3600000 - now_()); // الحد بالساعة / the hourly cap
+    autoNextAt = now_() + wait;
+    autoTimer = global.setTimeout(function () { resumeNow_('timer'); }, wait);
+  }
+  function resumeNow_(why) {
+    if (fullLoadRun || !needsResume_() || !loggedIn_()) return;
+    if (offline_()) { stopAutoResume_(); return; } // يُستأنف عند عودة الإنترنت / resumes when the internet returns
+    if (why === 'timer') autoStep++;
+    autoTries.push(now_());
+    stopAutoResume_();
+    fullLoad({}).catch(function () { /* التوقف يجدول المحاولة التالية / a stop schedules the next try */ });
+  }
+  global.addEventListener('online', function () { autoStep = 0; global.setTimeout(function () { resumeNow_('online'); }, ONLINE_SETTLE_MS); });
+  if (global.document) global.document.addEventListener('visibilitychange', function () { if (global.document.visibilityState === 'visible') resumeNow_('visible'); });
+  function toPlain_(s) { return Array.isArray(s) ? { id: s[0], type: s[1], feeder: s[2], region: s[3], lat: s[4], lng: s[5] } : { id: s.id, type: s.type, feeder: s.feeder, region: s.region, lat: s.lat, lng: s.lng }; }
+
   /* زر «مسح البيانات المؤقتة»: نسخة V2 فقط (لا يمس V1) — The «clear temporary data» button: the V2 copy only */
   function clear() {
     return serial_(async function () {
-      copy = null; persisted = false; loader = null; syncedAt = 0; pendingVersion = null;
+      copy = null; persisted = false; loader = null; syncedAt = 0; pendingVersion = null; storageFull = false;
+      stopAutoResume_(); autoStep = 0;
       try { global.localStorage.removeItem(K.STATIONS_META); } catch (e) { /* محظور / blocked */ }
-      try { if (store === 'idb') await DB.clear(); } catch (e) { /* تبقى الصفحة تعمل / the page keeps working */ }
+      try { if (store === 'idb') { await DB.clear(); await DB.clearPartial(); } } catch (e) { /* تبقى الصفحة تعمل / the page keeps working */ }
       emit_('cleared');
       return true;
     });

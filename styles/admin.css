@@ -20,11 +20,22 @@ body.admin-page header{position:sticky;top:0;z-index:20;}
 .alert-strip{display:flex;flex-direction:column;gap:6px;margin-bottom:14px;padding:10px 12px;border-radius:14px;background:rgba(224,101,79,.08);border:1px solid rgba(224,101,79,.45);}
 .alert-strip[hidden]{display:none;}
 .alert-strip-title{font-size:12.5px;font-weight:700;color:#E0654F;}
-.alert-strip-items{display:flex;gap:0;overflow-x:auto;scrollbar-width:none;white-space:nowrap;padding-bottom:2px;}
-.alert-strip-items::-webkit-scrollbar{display:none;}
+.alert-strip-items{display:flex;gap:0;overflow:hidden;white-space:nowrap;padding-bottom:2px;}
+/* (3 ديسمبر) الشريط المتحرك: نسختان متلاصقتان تتحركان نصف طولهما فيدور بلا انقطاع، ويتوقف عند اللمس أو المرور
+   the ticker: two adjoining copies move half their length for a seamless loop; touch or hover pauses it */
+.alert-track{display:inline-flex;flex-shrink:0;}
+.alert-run{display:inline-flex;flex-shrink:0;}
+.alert-strip-items.is-moving .alert-track{animation:alert-ticker var(--ticker-dur,30s) linear infinite;}
+.alert-strip-items.is-moving:hover .alert-track,.alert-strip-items.is-moving:active .alert-track{animation-play-state:paused;}
+@keyframes alert-ticker{from{transform:translateX(0);}to{transform:translateX(50%);}}
+[dir="ltr"] .alert-strip-items.is-moving .alert-track{animation-name:alert-ticker-ltr;}
+@keyframes alert-ticker-ltr{from{transform:translateX(0);}to{transform:translateX(-50%);}}
+@media (prefers-reduced-motion:reduce){.alert-strip-items{overflow-x:auto;}.alert-strip-items.is-moving .alert-track{animation:none;}}
 .alert-item{flex-shrink:0;display:inline-flex;align-items:center;gap:6px;padding:2px 12px;font-size:12px;color:var(--text-primary);}
 .alert-item + .alert-item{border-right:1px solid rgba(224,101,79,.35);}
-.alert-item-msg{max-width:260px;overflow:hidden;text-overflow:ellipsis;}
+.alert-item-msg{white-space:nowrap;} /* (3 ديسمبر) الرسالة كاملة بلا قص / the full message, never cut */
+.alert-item-cat{color:#E0654F;font-weight:700;}
+.alert-item-more{color:var(--text-secondary);}
 /* شارات الدرجة (16 أكتوبر) — severity badges */
 .lv-badge{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;font-weight:700;white-space:nowrap;}
 .lv-critical{background:#C62828;color:#fff;}

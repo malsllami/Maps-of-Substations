@@ -251,7 +251,13 @@
       } finally { busy = false; }
     }
 
-    function onToolsClick_(e) { if (e.target.closest('[data-outage="toggle"]')) { e.stopPropagation(); panel.classList.toggle('show'); } }
+    function onToolsClick_(e) {
+      if (!e.target.closest('[data-outage="toggle"]')) return;
+      e.stopPropagation();
+      panel.classList.toggle('show');
+      // (3 ديسمبر، طلب محمد) فتح «أعطال» ← الصفحة تغلق البحث ونتيجة المحطة فلا تمتلئ الشاشة — opening «outages» ← the page closes the search and station result
+      if (panel.classList.contains('show') && o.onOpen) { try { o.onOpen(); } catch (err) { /* لا شيء / nothing */ } }
+    }
     function onPanelClick_(e) { if (e.target.closest('[data-act="submit"]')) search(); }
     function onDocClick_(e) { if (!btn.contains(e.target) && !panel.contains(e.target)) panel.classList.remove('show'); }
     view.tools.addEventListener('click', onToolsClick_);

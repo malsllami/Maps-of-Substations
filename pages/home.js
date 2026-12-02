@@ -230,6 +230,7 @@
       onStart: function () { tools.stop(); outageMap.clear(); nearby.reset(); recentMap.clear(); },
       onNavigate: function (s) { return SecNavView.start(s); } });
     outageMap = SecOutageSearch.mountMap(view, { onStart: function () { tools.stop(); nearby.reset(); cabinets.clear(); recentMap.clear(); }, isBlocked: blocked,
+      onOpen: function () { clearForOutage_(); }, // (3 ديسمبر) فتح «أعطال» يغلق البحث ونتيجة المحطة / opening «outages» closes the search and station result
       // (6 نوفمبر) ملاحة الأعطال بالترتيب: محطة بمحطة داخل الموقع — outage navigation in order, stop by stop in the site
       onNavigate: function (stops) { return SecNavView.start(stops[0], { stops: stops }); } });
     tools = SecMapTools.mount(view, { onStart: function () { outageMap.clear(); nearby.reset(); cabinets.clear(); recentMap.clear(); }, isBlocked: blocked });
@@ -344,6 +345,19 @@
     layout();
     view.showStation(s);
     global.setTimeout(layout, 50);
+  }
+  /* (3 ديسمبر، طلب محمد) فتح «أعطال»: تُغلق المحطة المعروضة وبطاقتها وبطاقات البحث والأدوات الأخرى، ويخرج من وضع البحث، وتبقى
+   * لوحة الأعطال وحدها. لا يغيّر موضع الخريطة ولا يمس الملاحة الجارية.
+   * Opening «outages»: the shown station, its card, the search cards and other tools close and search mode ends, leaving only
+   * the outage panel. The map position and a running navigation are untouched. */
+  function clearForOutage_() {
+    if (SecNavView.isActive()) return;
+    current = null;
+    if (view) { tools.stop(); cabinets.clear(); recentMap.clear(); nearby.reset(); view.hideHint(); view.clearStation(); }
+    if (card) { card.destroy(); card = null; }
+    $('heroSection').classList.remove('station-framed');
+    bar.clear();
+    if (inSearchMode_()) { doc.body.classList.remove('search-mode'); global.requestAnimationFrame(layout); global.setTimeout(layout, 250); }
   }
   function goBackToSearch() {
     if (SecNavView.isActive()) SecNavView.stop();
@@ -477,6 +491,8 @@
   /* تحديث تلقائي جلب إضافات أو تعديلات من الزملاء ← رسالة قصيرة في شريط الحالة (طلب محمد 16 أكتوبر)
      An automatic update that brought colleagues' additions or edits ← a short note in the status bar */
   let syncNoteTimer = 0;
+  // (3 ديسمبر) الإكمال التلقائي ينتهي بلا ضغط من العضو ← تُحدَّث الرسالة كما بعد الضغط — an automatic resume ends ← the note updates as after a tap
+  SYNC.onChange(function (event) { if (event === 'loaded' || event === 'stopped') afterLoad_(); });
   SYNC.onChange(function (event, st, detail) {
     if (event !== 'synced' || !detail || !(detail.added + detail.modified + (detail.removed || 0))) return;
     const parts = [];
@@ -491,7 +507,7 @@
   header.refreshButton.addEventListener('click', async function () {
     if (!loggedIn()) { status.setNote('سجّل دخول أولًا لاستخدام تحديث البيانات'); global.setTimeout(function () { status.clearNote(); }, 4000); return; }
     if (SYNC.state().loading || header.refreshButton.disabled) return; // تحميل جارٍ ← لا شيء (V1) / a load is running ← nothing (V1)
-    header.refreshButton.disabled = true; header.refreshButton.classList.add('spinning');
+    header.refreshButton.disabled = true; header.refreshButton.classList.add('spinning'); paintSync_(); // «||» فورًا / «||» at once
     // (28 نوفمبر، طلب محمد) «تحديث الآن» يقرأ الإصدار المنشور أيضًا (sw.js من GitHub بلا كلفة على الخادم): إصدار أحدث ← بطاقة التحديث
     // «update now» also reads the published release (sw.js from GitHub, no server cost): a newer one ← the update card
     if (global.SecPWA && global.SecPWA.checkForUpdate) global.SecPWA.checkForUpdate();
@@ -502,7 +518,7 @@
     SecApi.call('clearSearchCache', {}, { phone: true }).catch(function () { return null; });
     let res = null;
     try { res = loaded ? await SYNC.sync() : await SYNC.fullLoad({ onProgress: progress_ }); } catch (e) { res = { ok: false }; }
-    finally { header.refreshButton.disabled = false; header.refreshButton.classList.remove('spinning'); afterLoad_(); }
+    finally { header.refreshButton.disabled = false; header.refreshButton.classList.remove('spinning'); afterLoad_(); paintSync_(); }
     // فشل بلا «اضغط للمتابعة» ← السبب واضحًا — a failure without «tap to continue» ← the reason, clearly
     const st = SYNC.state();
     if (res && res.ok === false && !(!st.loaded && st.resumable)) {
@@ -522,15 +538,27 @@
   const SYNC_TEXT = {
     offlineCopy: function (at) { return 'لا يوجد اتصال بالإنترنت — آخر تحديث للنسخة: ' + (at ? D.relativeTime(at) : '—'); },
     offlineNone: 'لا توجد نسخة محطات على الجهاز ولا يوجد اتصال بالإنترنت',
-    partial: function (r) { return 'توقف تحميل النسخة عند ' + r.loaded + (r.total ? '/' + r.total : '') + ' — اضغط ⚠ لإكمال التحميل'; },
+    partial: function (r, at) {
+      // (3 ديسمبر) مع موعد الإكمال التلقائي إن وُجد — with the automatic resume's countdown when scheduled
+      const sec = at ? Math.max(0, Math.ceil((at - Date.now()) / 1000)) : 0;
+      return 'توقف تحميل النسخة عند ' + r.loaded + (r.total ? '/' + r.total : '') +
+        (at ? ' — إكمال تلقائي بعد ' + Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0') + '، أو اضغط ⚠ الآن' : ' — اضغط ⚠ لإكمال التحميل');
+    },
+    // (3 ديسمبر، طلب محمد) الانتظار الطويل لدفعة يُشرح بدل رقم ثابت — a long wait for one batch is explained, not a frozen number
+    slowBatch: function (l) { return 'الخادم يتأخر في الرد على الدفعة ' + l.batch + (l.batches ? ' من ' + l.batches : '') + ' — محاولة ' + l.attempt + ' من ' + l.attempts + ' (وصل ' + l.loaded + (l.total ? '/' + l.total : '') + ')'; },
+    storageFull: 'مساحة جوالك ممتلئة — نسخة المحطات تعمل الآن فقط وستُحمَّل من جديد عند كل فتح. أفرغ مساحة من الجوال ثم أعد فتح التطبيق',
     none: 'لم تُحمَّل نسخة المحطات على هذا الجهاز بعد',
     notStarted: 'تعذّر بدء تحميل نسخة المحطات — اضغط ⟳ للمحاولة',
-    loading: function (l) { return 'جارٍ تحميل نسخة المحطات: ' + l.loaded + (l.total ? '/' + l.total : ''); },
+    loading: function (l) {
+      if (l.batchStartedAt && Date.now() - l.batchStartedAt > SLOW_BATCH_MS) return SYNC_TEXT.slowBatch(l);
+      return 'جارٍ تحميل نسخة المحطات: ' + l.loaded + (l.total ? '/' + l.total : '');
+    },
     pending: function (sec) { return 'توجد نسخة جديدة — تحديث تلقائي بعد ' + Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0') + ' أو اضغط ⟳ الآن'; },
     pendingNow: 'توجد نسخة جديدة — جارٍ التحديث…',
     ready: 'نسخة المحطات مكتملة ومطابقة للخادم'
   };
   const SYNC_BTN = { partial: 'إكمال تحميل نسخة المحطات', pending: 'تحميل النسخة الجديدة الآن' };
+  const SLOW_BATCH_MS = 10000; // (3 ديسمبر) بعد 10 ث بلا رد على دفعة يظهر الشرح / after 10 s without a batch reply, the explanation shows
   let pendingDueAt = 0, autoRunning = false;
   function syncState_() {
     const st = SYNC.state(), conn = status.state ? status.state() : '';
@@ -538,8 +566,10 @@
       return st.loaded ? { k: 'offline', t: SYNC_TEXT.offlineCopy(st.syncedAt || (st.lastSync ? new Date(st.lastSync) : null)) } : { k: 'offline', t: SYNC_TEXT.offlineNone };
     }
     // «قابل للاستكمال» لا يوجد إلا بعد التوقف (يُصفَّر عند بدء أي تحميل) — «resumable» exists only after a stop (reset when any load starts)
-    if (!st.loaded && st.resumable && st.resumable.loaded > 0) return { k: 'partial', t: SYNC_TEXT.partial(st.resumable) };
+    if (st.loading && st.loading.batchStartedAt) return { k: 'none', t: SYNC_TEXT.loading(st.loading) }; // (3 ديسمبر) تحميل جارٍ أولًا / a running load first
+    if (!st.loaded && st.resumable && st.resumable.loaded > 0) return { k: 'partial', t: SYNC_TEXT.partial(st.resumable, st.autoResumeAt) };
     if (!st.loaded) return { k: 'none', t: st.resumable ? SYNC_TEXT.notStarted : st.loading ? SYNC_TEXT.loading(st.loading) : SYNC_TEXT.none };
+    if (st.storageFull && !st.persisted) return { k: 'none', t: SYNC_TEXT.storageFull }; // (3 ديسمبر) ذاكرة الجوال ممتلئة / a full phone storage
     if (st.pending) {
       if (!pendingDueAt) pendingDueAt = Date.now() + AUTO_MS;
       const sec = Math.max(0, Math.ceil((pendingDueAt - Date.now()) / 1000));
@@ -571,6 +601,14 @@
     const st = SYNC.state(), ready = s.k === 'ready';
     card.dataset.sync = s.k;
     card.querySelector('[data-role="map-status-text"]').textContent = ready ? s.t + (st.syncedAt ? ' — آخر تحديث: ' + D.relativeTime(st.syncedAt) : '') : s.t;
+    // (3 ديسمبر، طلب محمد) أثناء التحديث يصير الزر «||» ليعرف العضو أنه يعمل، ويعود «⟳ تحديث» عند انتهائه
+    // while updating the button shows «||» so the member knows it is working; back to «⟳ تحديث» when done
+    const busy = !!st.loading || autoRunning || (header.refreshButton && header.refreshButton.disabled);
+    const go = card.querySelector('[data-act="map-refresh"]');
+    if (go && go.classList.contains('is-busy') !== busy) {
+      go.classList.toggle('is-busy', busy); go.textContent = busy ? '||' : '⟳ تحديث';
+      go.setAttribute('aria-label', busy ? 'جارٍ تحديث نسخة المحطات' : 'تحديث نسخة المحطات');
+    }
     if (card.hidden) { card.hidden = false; global.requestAnimationFrame(layout); }
   }
   function paintSync_() {
