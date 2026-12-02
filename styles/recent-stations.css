@@ -37,3 +37,17 @@
 /* إعادة التصميم: شرائح أوضح وزر «عرض الكل» (ملاحظة محمد 4.10) — redesign: clearer chips and a «show all» button */
 .recent-chip{font-size:14px;padding:8px 14px;border-radius:var(--radius);}
 .recent-more{background:none;border:1px dashed var(--border-strong);border-radius:var(--radius);padding:8px 14px;font-family:inherit;font-size:13.5px;font-weight:700;color:var(--sub);cursor:pointer;}
+
+/* (2 ديسمبر، طلب محمد — النموذج 1) كل شريحة بلون نوعها: توزيع، تحويل، سكينة، كبينة، بحث كبائن، عطل — each chip in its kind's color */
+.recent-chip.k-dist{background:var(--c-dist-bg);color:var(--c-dist-fg);border-color:var(--c-dist-line);}
+.recent-chip.k-sub{background:var(--c-sub-bg);color:var(--c-sub-fg);border-color:var(--c-sub-line);}
+.recent-chip.k-switch{background:var(--c-sw-bg);color:var(--c-sw-fg);border-color:var(--c-sw-line);}
+.recent-chip.k-cabinet,.recent-chip.k-cabsearch{background:var(--c-cab-bg);color:var(--c-cab-fg);border-color:var(--c-cab-line);}
+.recent-chip.k-outage{background:var(--c-out-bg);color:var(--c-out-fg);border-color:var(--c-out-line);}
+.recent-chip.k-outage,.recent-chip.k-cabsearch{direction:rtl;font-family:inherit;font-weight:700;}
+.recent-chip[class*="k-"]:hover{filter:brightness(1.08);}
+/* رمز كل نوع قبل النص (النموذج 1) — each kind's symbol before the text */
+.recent-chip.k-dist::before,.recent-row.k-dist .recent-id::before{content:'⚡ ';}
+.recent-chip.k-switch::before,.recent-row.k-switch .recent-id::before{content:'◆ ';}
+.recent-chip.k-cabinet::before,.recent-chip.k-cabsearch::before,.recent-row.k-cabinet .recent-id::before,.recent-row.k-cabsearch .recent-id::before{content:'▦ ';}
+.recent-chip.k-outage::before,.recent-row.k-outage .recent-id::before{content:'🚧 ';}

@@ -102,3 +102,9 @@ body:not(.nav-full) .view-map .map-panels > .outage-missing{border-color:rgba(22
 .recent-row.k-switch{border-inline-start-color:var(--c-sw-line);} .recent-row.k-switch .recent-id{color:var(--c-sw-fg);}
 .recent-row.k-cabinet{border-inline-start-color:var(--c-cab-line);} .recent-row.k-cabinet .recent-id{color:var(--c-cab-fg);}
 .recent-go{background:var(--teal);}
+
+/* (2 ديسمبر، طلب محمد — النموذج 1) «آخر المحطات» لكل بحث: العطل ذهبي وبحث الكبائن بنفسجي — every search: outages gold, cabinets search purple */
+.recent-row.k-outage{border-inline-start-color:var(--c-out-line);} .recent-row.k-outage .recent-id{color:var(--c-out-fg);}
+.recent-row.k-cabsearch{border-inline-start-color:var(--c-cab-line);} .recent-row.k-cabsearch .recent-id{color:var(--c-cab-fg);}
+.recent-row.k-outage .recent-id,.recent-row.k-cabsearch .recent-id{white-space:normal;overflow-wrap:anywhere;}
+.recent-row.k-outage .recent-go{background:var(--c-out-line);} .recent-row.k-cabsearch .recent-go{background:var(--c-cab-line);}

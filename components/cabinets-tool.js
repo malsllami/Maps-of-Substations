@@ -118,6 +118,9 @@
       const rows = cabs.map(function (s) { return { s: s, km: from ? Q.distanceKm(from, { lat: Number(s.lat), lng: Number(s.lng) }) : null }; });
       shown = rows;
       listCard_(station, rows, note);
+      // (2 ديسمبر، طلب محمد) بحث الكبائن يُسجَّل في «آخر المحطات» — the cabinets search logged in the recent list
+      const R = global.SecRecentStations;
+      if (R && R.addSearch) { try { R.addSearch({ kind: 'cabSearch', station: station, count: rows.length }); } catch (e) { /* لا يكسر الأداة / never breaks the tool */ } }
       return { station: station, cabinets: rows };
     }
 

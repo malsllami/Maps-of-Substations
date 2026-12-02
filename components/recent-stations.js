@@ -30,7 +30,29 @@
     GONE: function (id) { return 'المحطة ' + id + ' لم تعد موجودة'; } };
   const GONE_NOTE_MS = 5000;
 
-  function keyOf_(s) { return String(s.id).toUpperCase() + '\u0001' + (s.type || ''); }
+  /* (2 ديسمبر، طلب محمد) السجل يشمل كل بحث: المحطة (والكبينة والسكينة) عند فتحها، والعطل سطرًا واحدًا بأرقامه بالترتيب،
+   * وبحث أداة الكبائن برقم المحطة. kind: 'outage' | 'cabSearch' | بلا (محطة — والمدخلات القديمة كما هي).
+   * The log covers every search: a station when opened, an outage as one entry with its ordered ids, a cabinets search. */
+  const KIND = { OUTAGE: 'outage', CAB_SEARCH: 'cabSearch' };
+  function isSearch_(e) { return !!e && (e.kind === KIND.OUTAGE || e.kind === KIND.CAB_SEARCH); }
+  function keyOf_(s) {
+    if (s.kind === KIND.OUTAGE) return 'O\u0001' + (s.ids || []).join(',').toUpperCase();
+    if (s.kind === KIND.CAB_SEARCH) return 'C\u0001' + String(s.station);
+    return String(s.id).toUpperCase() + '\u0001' + (s.type || '');
+  }
+  /* صنف النوع للون والرمز (النموذج 1) — the kind class for the color and symbol (design 1) */
+  function kindClass(e) {
+    if (e.kind === KIND.OUTAGE) return 'outage';
+    if (e.kind === KIND.CAB_SEARCH) return 'cabsearch';
+    return global.SecStationQuery ? global.SecStationQuery.kindOf(e) : (e.type === 'تحويل' ? 'sub' : 'dist');
+  }
+  /* النص المختصر للشريحة والسطر (رمز النوع يُرسم بالأنماط قبل النص) — the short label (the kind's symbol is drawn by CSS) */
+  function label(e) {
+    const k = kindClass(e);
+    if (k === 'outage') return 'عطل: ' + (e.ids || []).join(' → ');
+    if (k === 'cabsearch') return 'كبائن المحطة ' + e.station;
+    return String(e.id);
+  }
 
   /* القائمة الأحدث أولًا. (21 نوفمبر، طلب محمد) السجل يُحفظ للأبد (بطاقة «البيانات»)، و maxAgeMs تصفّي العرض فقط دون حذف
    * (زر «آخر المحطات» في الخريطة: آخر 72 ساعة). المحطة الواحدة سطر واحد (الرقم + النوع) فلا يتضخم السجل بالتكرار.
@@ -47,6 +69,27 @@
   /* (21 نوفمبر) إشعار عند تغيّر السجل — notified when the log changes */
   function onChange(fn) { listeners.push(fn); return function () { const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); }; }
   function save_(map) { try { global.localStorage.setItem(KEY, JSON.stringify(map)); } catch (e) { /* تخزين ممتلئ أو محجوب — لا شيء / storage full or blocked */ } }
+
+  /* (2 ديسمبر) تسجيل بحث: { kind: 'outage', ids } أو { kind: 'cabSearch', station, count } — record a search */
+  function addSearch(entry, now) {
+    if (!entry || !isSearch_(entry)) return;
+    let e;
+    if (entry.kind === KIND.OUTAGE) {
+      const ids = (entry.ids || []).map(String).filter(Boolean).slice(0, 15);
+      if (!ids.length) return;
+      e = { kind: KIND.OUTAGE, ids: ids, id: ids.join(' → '), count: ids.length };
+    } else {
+      const station = String(entry.station || '').trim();
+      if (!station) return;
+      e = { kind: KIND.CAB_SEARCH, station: station, id: station, count: Number(entry.count) || 0 };
+    }
+    e.visitedAt = now || Date.now();
+    const map = {};
+    list(now).forEach(function (x) { map[keyOf_(x)] = x; });
+    map[keyOf_(e)] = e;
+    save_(map);
+    emit_();
+  }
 
   /* تسجيل زيارة محطة (عند فتحها) — Record a station visit (when opened) */
   function add(station, now) {
@@ -69,6 +112,7 @@
 
   /* المحطة في النسخة المحلية (نفس الرقم والنوع) أو null — The station in the local copy (same id and type), or null */
   function inCopy_(entry) {
+    if (isSearch_(entry)) return null; // البحث ليس محطة / a search isn't a station
     const SYNC = global.SecStationsSync, all = SYNC && SYNC.stations();
     if (!all) return null;
     const k = keyOf_(entry);
@@ -80,6 +124,7 @@
 
   /* أحدث بيانات المحطة من النسخة المحلية إن وُجدت — The latest data from the local copy when present */
   function fresh_(entry) {
+    if (isSearch_(entry)) return entry;
     const s = inCopy_(entry);
     if (!s) return entry;
     return Object.assign({}, entry, { lat: s.lat, lng: s.lng, region: s.region || '', feeder: s.feeder || '',
@@ -113,7 +158,7 @@
 
     function render() {
       // النسخة مؤكدة ← المحطات الغائبة عنها محذوفة فتُزال — a confirmed copy ← stations absent from it are deleted and removed
-      if (confirmedCopy_()) list().forEach(function (e) { if (!inCopy_(e)) remove_(e); });
+      if (confirmedCopy_()) list().forEach(function (e) { if (!isSearch_(e) && !inCopy_(e)) remove_(e); }); // (2 ديسمبر) البحث لا يُحذف / searches stay
       shown = list();
       chips.textContent = '';
       if (!shown.length) {
@@ -123,8 +168,9 @@
       shown.forEach(function (s, i) {
         if (!expanded && i >= PREVIEW) return;
         const chip = global.document.createElement('button');
-        chip.type = 'button'; chip.className = 'recent-chip'; chip.dataset.i = String(i);
-        chip.textContent = s.id; chip.title = s.name || '';
+        // (2 ديسمبر، النموذج 1) لون النوع ورمزه — the kind's color and symbol
+        chip.type = 'button'; chip.className = 'recent-chip k-' + kindClass(s); chip.dataset.i = String(i);
+        chip.textContent = label(s); chip.title = s.name || '';
         chips.appendChild(chip);
       });
       if (!expanded && shown.length > PREVIEW) {
@@ -142,6 +188,7 @@
       return willOpen;
     }
     async function open_(entry) {
+      if (isSearch_(entry)) { if (o.onSelect) o.onSelect(entry); return; } // الصفحة تعيد البحث / the page replays it
       if (inCopy_(entry)) { if (o.onSelect) o.onSelect(fresh_(entry)); return; }
       const SYNC = global.SecStationsSync;
       if (!confirmedCopy_() && SYNC && SYNC.stations() && SYNC.ensureFreshBounded) {
@@ -181,5 +228,6 @@
     };
   }
 
-  global.SecRecentStations = { mount: mount, add: add, list: list, clear: clear, onChange: onChange, fresh: fresh_, MSG: MSG };
+  global.SecRecentStations = { mount: mount, add: add, addSearch: addSearch, list: list, clear: clear, onChange: onChange, fresh: fresh_,
+    isSearch: isSearch_, kindClass: kindClass, label: label, KIND: KIND, MSG: MSG };
 })(typeof window !== 'undefined' ? window : globalThis);

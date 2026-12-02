@@ -25,6 +25,8 @@
   if (!SEARCH || !SYNC || !Q || !TI || !H) throw new Error('outage-search.js يحتاج station-search وstations-sync وstation-query وtext-input وhtml قبله / missing dependencies');
   const MAX = 15;
   const LINE_COLOR = '#C8A24E', SUB_COLOR = '#3E8DE0', SWITCH_COLOR = '#E8833A'; // السكينة برتقالي (11 نوفمبر) / switches orange
+  // (2 ديسمبر، طلب محمد) العطل يُسجَّل في «آخر المحطات» سطرًا واحدًا بأرقامه بالترتيب — the outage logged as one recent entry
+  function remember_(ids) { const R = global.SecRecentStations; if (R && R.addSearch) { try { R.addSearch({ kind: 'outage', ids: ids }); } catch (e) { /* لا يكسر البحث / never breaks search */ } } }
   const PLACEHOLDER = 'افصل بينها بمسافة أو فاصلة أو / أو & أو - أو سطر جديد';
   const MSG = {
     MAP_MIN: 'أدخل محطتين على الأقل', HOME_MIN: 'أدخل رقم محطة واحدة على الأقل', MAX: 'الحد الأقصى 15 محطة بالمرة الواحدة',
@@ -244,6 +246,7 @@
         // (6 نوفمبر) محطة واحدة موجودة تكفي، والباقي في بطاقة «غير موجودة» — one found station is enough, the rest in the card
         if (r.found.length < 1) { err.textContent = MSG.MAP_NONE + ': ' + r.notFound.join('، '); view.hideHint(); return r; }
         render(r.found, r.notFound);
+        remember_(ids);
         return r;
       } finally { busy = false; }
     }
@@ -296,6 +299,7 @@
         if (r.found.length < 1) { err.textContent = MSG.HOME_NONE; return r; }
         err.textContent = '';
         panel.classList.remove('show');
+        remember_(ids);
         if (o.onResult) { try { o.onResult(r.found, r.notFound); } catch (e) { /* الصفحة لا تكسر البحث / never breaks search */ } }
         return r;
       } finally { busy = false; }

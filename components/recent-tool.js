@@ -19,11 +19,12 @@
   const MAX_AGE_MS = CONFIG.TIMING.RECENT_MAP_MS;
   const MSG = {
     TITLE: 'آخر المحطات — آخر 72 ساعة',
-    EMPTY: 'لا محطات فتحتها خلال آخر 72 ساعة',
+    EMPTY: 'لا بحث خلال آخر 72 ساعة',
     LOCATING: 'جاري تحديد موقعك لحساب المسافة…',
     FROM_ME: 'المسافة من موقعك',
     NO_DISTANCE: 'تعذّر تحديد موقعك — بلا مسافة',
-    GO: 'انطلاق'
+    GO: 'انطلاق',
+    SHOW: 'عرض' // (2 ديسمبر) للعطل وبحث الكبائن / for an outage or a cabinets search
   };
 
   function dist_(km) { return km < 1 ? Math.round(km * 1000) + 'م' : (Math.round(km * 10) / 10) + ' كم'; }
@@ -36,7 +37,7 @@
   function mountMap(view, opts) {
     const o = opts || {}, doc = global.document;
     let shown = [], seq = 0;
-    view.tools.insertAdjacentHTML('afterbegin', '<button type="button" class="toolbar-btn" data-recent="toggle" title="المحطات التي فتحتها خلال آخر 72 ساعة"><span class="tb-icon">🕐</span><span class="tb-label">آخر المحطات</span></button>');
+    view.tools.insertAdjacentHTML('afterbegin', '<button type="button" class="toolbar-btn" data-recent="toggle" title="كل ما بحثت عنه خلال آخر 72 ساعة: محطات وكبائن وسكاكين وأعطال"><span class="tb-icon">🕐</span><span class="tb-label">آخر المحطات</span></button>');
     const btn = view.tools.querySelector('[data-recent="toggle"]');
 
     function card_() { return view.panels.querySelector('[data-role="recent-list"]'); }
@@ -44,15 +45,22 @@
 
     /* سطر محطة: الشريط بلون نوعها، والرقم، والنوع و«منذ كم»، والمسافة، و«انطلاق» — a station row */
     function row_(r) {
-      const row = doc.createElement('div'); row.className = 'cab-row recent-row k-' + Q.kindOf(r.s); row.dataset.id = r.s.id;
+      // (2 ديسمبر، طلب محمد — النموذج 1) كل بحث بلون نوعه ورمزه: المحطة والكبينة والسكينة «انطلاق»، والعطل وبحث الكبائن «عرض»
+      // every search in its kind's color and symbol: stations «go», an outage or a cabinets search «show»
+      const search = R.isSearch(r.s), k = R.kindClass(r.s);
+      const row = doc.createElement('div'); row.className = 'cab-row recent-row k-' + k; row.dataset.id = r.s.id;
       const main = doc.createElement('div'); main.className = 'recent-row-main';
-      const id = doc.createElement('bdi'); id.className = 'cab-id recent-id'; id.textContent = r.s.id;
+      const id = doc.createElement('bdi'); id.className = 'cab-id recent-id'; id.textContent = R.label(r.s);
       const sub = doc.createElement('span'); sub.className = 'recent-sub';
-      sub.textContent = Q.kindLabel(r.s) + ' · ' + D.relativeTime(new Date(r.s.visitedAt)).replace(/^قبل /, 'منذ ');
+      const what = k === 'outage' ? r.s.count + ' ' + (r.s.count === 1 ? 'محطة' : 'محطات') : k === 'cabsearch' ? r.s.count + ' ' + (r.s.count === 1 ? 'كبينة' : 'كبائن') : Q.kindLabel(r.s);
+      sub.textContent = what + ' · ' + D.relativeTime(new Date(r.s.visitedAt)).replace(/^قبل /, 'منذ ');
       main.append(id, sub);
       const d = doc.createElement('span'); d.className = 'cab-dist'; d.dataset.role = 'dist'; d.textContent = r.km == null ? '' : dist_(r.km);
-      const go = doc.createElement('button'); go.type = 'button'; go.className = 'cab-go recent-go'; go.textContent = MSG.GO;
-      go.addEventListener('click', function (e) { e.stopPropagation(); if (o.onNavigate) o.onNavigate(r.s); });
+      const go = doc.createElement('button'); go.type = 'button'; go.className = 'cab-go recent-go'; go.textContent = search ? MSG.SHOW : MSG.GO;
+      go.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (search) { clear(); if (o.onSelect) o.onSelect(r.s); } else if (o.onNavigate) o.onNavigate(r.s);
+      });
       row.addEventListener('click', function () { clear(); if (o.onSelect) o.onSelect(r.s); });
       row.append(main, d, go);
       return row;
@@ -97,7 +105,7 @@
 
     return {
       show: show, clear: clear,
-      list: function () { return shown.map(function (r) { return { id: r.s.id, kind: Q.kindOf(r.s), km: r.km, visitedAt: r.s.visitedAt }; }); },
+      list: function () { return shown.map(function (r) { return { id: r.s.id, kind: R.kindClass(r.s), km: r.km, visitedAt: r.s.visitedAt }; }); },
       destroy: function () { clear(); view.tools.removeEventListener('click', onToolsClick_); btn.remove(); }
     };
   }

@@ -237,7 +237,7 @@
     // «recent stations» the first toolbar button instead of «day/night»: the last 72 hours; a tap opens the station
     recentMap = SecRecentTool.mountMap(view, { isBlocked: blocked,
       onStart: function () { tools.stop(); outageMap.clear(); nearby.reset(); cabinets.clear(); },
-      onSelect: function (s) { goToStation(s); },
+      onSelect: function (s) { openRecent_(s); },
       onNavigate: function (s) { return SecNavView.start(s); } });
     SecNavView.init({
       getMap: function () { return view.map; }, stage: $('mapStage'), topArea: $('topContentArea'),
@@ -303,6 +303,27 @@
     const st = global.history.state;
     if (inSearchMode_() && doc.body.dataset.view === 'map' && !(st && (st.secView === 'search' || st.secView === 'details'))) leaveSearchMode_();
   });
+
+  /* (2 ديسمبر، طلب محمد) فتح سطر من «آخر المحطات» حسب نوعه: المحطة تُفتح، والعطل يُعاد رسمه كاملًا بالترتيب، وبحث
+   * الكبائن يعيد عرض كبائن المحطة — opening a recent entry by its kind: a station opens, an outage is redrawn in order,
+   * a cabinets search shows that station's cabinets again */
+  function openRecent_(e) {
+    if (!e) return;
+    const K = SecRecentStations.KIND;
+    if (e.kind === K.OUTAGE) {
+      const ids = e.ids || [];
+      if (view && outageMap && ids.length > 1) { setView('map'); outageMap.search(ids.join(' ')); return; }
+      SecOutageSearch.resolve(ids).then(function (r) {
+        if (!r.found.length) { status.setNote(SecOutageSearch.MSG.HOME_NONE); global.setTimeout(function () { status.clearNote(); }, 4000); return; }
+        goToStation(r.found[0]).then(function (shown) {
+          if (shown && outageMap && (r.found.length > 1 || r.notFound.length)) global.setTimeout(function () { if (current === r.found[0]) outageMap.render(r.found, r.notFound); }, OUTAGE_AFTER_MS);
+        });
+      });
+      return;
+    }
+    if (e.kind === K.CAB_SEARCH) { if (view && cabinets) { setView('map'); cabinets.show(e.station); } return; }
+    goToStation(e);
+  }
 
   function goToStation(s) {
     if (!s) return Promise.resolve(false);
@@ -398,7 +419,7 @@
   const stats = { refresh: function () { return Promise.resolve(false); }, refreshIfStale: function () {} };
   // (21 نوفمبر، طلب محمد) «محطاتك الأخيرة» ظاهرة دائمًا في شاشة «البيانات» فوق بطاقة البيانات المؤقتة
   // «your recent stations» always shown on the data screen, above the cached-data card
-  const recent = SecRecentStations.mount($('recentSlot'), { onSelect: goToStation, open: true });
+  const recent = SecRecentStations.mount($('recentSlot'), { onSelect: openRecent_, open: true });
   SecStorageSection.mount($('storageSlot'), { onCleared: function () { status.refreshOffline(); },
     // (19 نوفمبر) سطر الحالة داخل البطاقة، وزر «تحديث» يحدّث نسخة المحطات كزر الشريط — the status line inside the card; «refresh» syncs the copy
     syncLine: $('storageSyncLine'), onRefresh: function () { if (header.refreshButton) header.refreshButton.click(); } });
