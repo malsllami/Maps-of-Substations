@@ -333,7 +333,10 @@
     });
     if (outcome.needsFullLoad) {
       // (3 ديسمبر) بلا سبب = مُسحت النسخة أثناء المزامنة («مسح البيانات المؤقتة») — ليس خطأً / no reason = the copy was cleared meanwhile, not an error
-      if (outcome.reason) logIssue_('sync', outcome.reason + ' — تحميل كامل تلقائي');
+      // (3 ديسمبر، قرار محمد) فرق العدد يُكتب في سجل الجهاز فقط ولا يُرسل لـ«سجل الأخطاء»: التحميل الكامل التلقائي يصحّحه،
+      // وإن فشل هو سجّل فشله بنفسه (logIssue_ في fullLoad_) — the count gap goes to the device's own log only, never to the
+      // error log: the automatic full load fixes it, and if that fails it records its own failure
+      if (outcome.reason) pushLog_(K.STATIONS_ISSUES_LOG, { at: now_(), type: 'sync', result: 'failed', reason: String(outcome.reason + ' — تحميل كامل تلقائي').slice(0, 160) });
       return fullLoad();
     }
     if (!outcome.ok) logIssue_('sync', outcome.reason);
