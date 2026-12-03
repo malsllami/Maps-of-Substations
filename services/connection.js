@@ -274,7 +274,7 @@
     ping: 'فحص الاتصال بالخادم', getUpdateInfo: 'قراءة ما الجديد في التحديث', getDataVersion: 'فحص إصدار بيانات المحطات',
     getSettingsLists: 'قراءة قوائم الإعدادات', getAdminContactInfo: 'قراءة بيانات التواصل مع المدير', getStats: 'قراءة الإحصائيات',
     getMemberProfileLite: 'قراءة ملف العضو', getAllStations: 'تحميل نسخة المحطات الكاملة', getUpdatedStationsSince: 'تحديث نسخة المحطات (الجديد فقط)',
-    searchStation: 'البحث عن محطة', getNearbyStations: 'البحث عن المحطات القريبة', getFeederStations: 'قراءة محطات المغذي',
+    searchStation: 'البحث عن محطة', getNearbyStations: 'البحث عن المحطات القريبة', getFeederStations: 'قراءة محطات المغذي', getStationCabinets: 'البحث عن كبائن محطة',
     loginByPhone: 'تسجيل الدخول برقم الجوال', generateLoginChallenge: 'بدء الدخول بالبصمة', generateRegisterChallenge: 'بدء تسجيل البصمة',
     verifyAssertion: 'التحقق من البصمة', refreshIdentityToken: 'تجديد جلسة الدخول', addNewStation: 'إضافة محطة', updateCoordinates: 'تعديل محطة',
     deleteStation: 'حذف محطة', registerUser: 'تسجيل عضو جديد', registerCredential: 'حفظ بصمة الجهاز', updateMemberProfile: 'تعديل الملف الشخصي',

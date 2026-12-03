@@ -36,7 +36,7 @@
 
   // القراءات التي يُرسل لها طلب احتياطي (تكرارها آمن) — reads that get a backup request (safe to repeat)
   const HEDGED = new Set(['ping', 'getUpdateInfo', 'getDataVersion', 'getSettingsLists', 'getAdminContactInfo', 'getStats', 'getMemberProfileLite',
-    'getAllStations', 'getUpdatedStationsSince', 'searchStation', 'getNearbyStations', 'getFeederStations',
+    'getAllStations', 'getUpdatedStationsSince', 'searchStation', 'getNearbyStations', 'getFeederStations', 'getStationCabinets',
     'loginByPhone', 'generateLoginChallenge', 'generateRegisterChallenge']);
   // الكتابات بمفتاح عملية — تُعاد بنفس المفتاح (والحذف منها: إعادته لا تحذف الصف المكرر التالي بنفس الرقم)
   // writes with an operation key — resent with the same key (delete too: a resend never deletes the next duplicate row)

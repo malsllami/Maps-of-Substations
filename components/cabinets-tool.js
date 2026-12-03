@@ -4,11 +4,13 @@
  * - العضو يكتب رقم المحطة ← قائمة كبائنها بالتسلسل: «C / 39070 - 1 — المسافة 60م — انطلاق»، وكل كبينة علامة بنفسجية
  *   برقم تسلسلها على الخريطة؛ الضغط على السطر يقرّب الخريطة عليها، و«انطلاق» يبدأ الملاحة إليها.
  * - المسافة من موقع العضو الحالي (قرار محمد)؛ تعذّر الموقع ← من المحطة إن وُجدت في النسخة، وإلا بلا مسافة.
- * - من نسخة الجهاز فقط بلا طلب للخادم، فتعمل بدون إنترنت. لا كبائن ← رسالة واضحة.
+ * - من نسخة الجهاز أولًا (تعمل بدون إنترنت)؛ لا نسخة أو لا كبائن فيها ← بحث في الخادم (getStationCabinets، طلب محمد
+ *   3 ديسمبر) فالكبينة التي أضافها زميل للتو تظهر، وتُزامَن النسخة بالخلفية؛ تعذّر الخادم ← رسالة غير قاطعة.
  * - الألوان بتصميم محمد 4: شريط لوني بنفسجي على طرف كل سطر، والرقم بلون النوع.
  *
  * The «distribution cabinets» map tool: type a station number ← its cabinets by sequence with the distance from the
- * member (or the station) and a «go» button; purple numbered markers on the map. From the device copy only (offline).
+ * member (or the station) and a «go» button; purple numbered markers on the map. From the device copy first; no copy or
+ * none in it ← the server (getStationCabinets), the copy then syncs in the background; unreachable ← an unconfirmed note.
  * ============================================================ */
 (function (global) {
   'use strict';
@@ -21,6 +23,8 @@
     STATION_REQUIRED: 'اكتب رقم المحطة (أرقام فقط)',
     NO_COPY: 'نسخة المحطات لم تُحمَّل بعد — انتظر اكتمال التحميل',
     NONE: 'لا توجد كبائن مسجّلة للمحطة ',
+    CHECKING: 'جارٍ التأكد من الخادم…',
+    UNVERIFIED: function (st, hasCopy) { return (hasCopy ? 'لا توجد كبائن للمحطة ' + st + ' في النسخة المحفوظة' : 'نسخة المحطات لم تُحمَّل بعد') + ' — تعذّر التأكد من الخادم'; },
     LOCATING: 'جاري تحديد موقعك لحساب المسافة…',
     FROM_ME: 'المسافة من موقعك',
     FROM_STATION: 'المسافة من المحطة (تعذّر تحديد موقعك)',
@@ -84,15 +88,35 @@
       view.panels.appendChild(card);
     }
 
+    /* كبائن المحطة من الخادم ← { cabinets, stationInfo } أو null (بلا إنترنت/تعذّر)؛ وُجدت ← النسخة ناقصة فتُزامَن بالخلفية
+     * The station's cabinets from the server ← { cabinets, stationInfo } or null (offline/unreachable); found ← sync the copy */
+    async function fromServer_(station) {
+      if (global.navigator.onLine === false || !global.SecApi) return null;
+      view.hint(MSG.CHECKING);
+      let res = null;
+      try { res = await global.SecApi.call('getStationCabinets', { station: station }, { phone: true }); } catch (e) { res = null; }
+      view.hideHint();
+      if (!res || !res.success || !Array.isArray(res.cabinets)) return null;
+      const SYNC = global.SecStationsSync;
+      if (res.cabinets.length && SYNC && SYNC.state && SYNC.state().loaded) SYNC.ensureFresh({ force: true }).catch(function () { /* لا شيء / nothing */ });
+      return { cabinets: res.cabinets.map(function (c) { return Object.assign({}, c, { lat: Number(c.lat), lng: Number(c.lng) }); }), stationInfo: res.stationInfo || null };
+    }
+
     async function show(rawStation) {
       const station = TI.normalizeCode(String(rawStation !== undefined ? rawStation : input.value)).replace(/[^0-9]/g, '');
       err.textContent = '';
       if (!station) { err.textContent = MSG.STATION_REQUIRED; return null; }
       if (o.isBlocked && o.isBlocked()) return null;
       const all = o.stations ? o.stations() : null;
-      if (!all) { err.textContent = MSG.NO_COPY; return null; }
-      const cabs = Q.cabinetsOf(all, station).filter(Q.hasCoordinates);
-      if (!cabs.length) { err.textContent = MSG.NONE + station; return { station: station, cabinets: [] }; }
+      let cabs = all ? Q.cabinetsOf(all, station).filter(Q.hasCoordinates) : [], serverStation = null;
+      if (!cabs.length) {
+        // (3 ديسمبر، طلب محمد) لا نسخة أو لا كبائن فيها ← الخادم — no copy or none in it ← the server
+        const ask = seq, srv = await fromServer_(station);
+        if (ask !== seq) return null; // أُغلقت أثناء الطلب / closed meanwhile
+        if (!srv) { err.textContent = MSG.UNVERIFIED(station, !!all); return all ? { station: station, cabinets: [], unverified: true } : null; }
+        cabs = srv.cabinets.filter(Q.hasCoordinates); serverStation = srv.stationInfo;
+        if (!cabs.length) { err.textContent = MSG.NONE + station; return { station: station, cabinets: [] }; }
+      }
       clear();
       const my = seq;
       if (o.onStart) { try { o.onStart(); } catch (e) { /* لا شيء / nothing */ } }
@@ -111,7 +135,8 @@
       try { from = await (o.locate ? o.locate() : global.SecMyLocation.read()); note = MSG.FROM_ME; } catch (e) { from = null; }
       if (my !== seq) return null; // أُغلقت أو بحث آخر أثناء التحديد / closed or another search meanwhile
       if (!from) {
-        const st = all.filter(function (s) { return s.type === 'توزيع' && String(s.id).trim() === station && Q.hasCoordinates(s); })[0];
+        const st = (all || []).filter(function (s) { return s.type === 'توزيع' && String(s.id).trim() === station && Q.hasCoordinates(s); })[0] ||
+          (serverStation && Q.hasCoordinates(serverStation) ? serverStation : null);
         if (st) { from = { lat: Number(st.lat), lng: Number(st.lng) }; note = MSG.FROM_STATION; } else note = MSG.NO_DISTANCE;
       }
       view.hideHint();

@@ -560,6 +560,16 @@
   const SYNC_BTN = { partial: 'إكمال تحميل نسخة المحطات', pending: 'تحميل النسخة الجديدة الآن' };
   const SLOW_BATCH_MS = 10000; // (3 ديسمبر) بعد 10 ث بلا رد على دفعة يظهر الشرح / after 10 s without a batch reply, the explanation shows
   let pendingDueAt = 0, autoRunning = false;
+  /* (3 ديسمبر، طلب محمد) لون الإطار: أخضر تم التحديث، أخضر بضوء يدور أثناء أي تحديث (تحميل أو مزامنة)، بني متقطع نسخة جديدة
+   * بانتظار التحديث، أحمر انقطع (بلا إنترنت أو توقف التحميل) أو لم يتم (لا نسخة أو الذاكرة ممتلئة)
+   * The frame tone: green updated, green with a running light during any update, dashed brown a new copy waiting, red
+   * interrupted (offline or a stopped load) or not done (no copy or full storage) */
+  function tone_(s, busy) {
+    if (busy) return 'loading';
+    if (s.k === 'ready') return 'ready';
+    if (s.k === 'pending') return 'pending';
+    return 'failed'; // offline / partial / none / storage full
+  }
   function syncState_() {
     const st = SYNC.state(), conn = status.state ? status.state() : '';
     if (global.navigator.onLine === false || conn === 'offline' || conn === 'saved') {
@@ -603,7 +613,8 @@
     card.querySelector('[data-role="map-status-text"]').textContent = ready ? s.t + (st.syncedAt ? ' — آخر تحديث: ' + D.relativeTime(st.syncedAt) : '') : s.t;
     // (3 ديسمبر، طلب محمد) أثناء التحديث يصير الزر «||» ليعرف العضو أنه يعمل، ويعود «⟳ تحديث» عند انتهائه
     // while updating the button shows «||» so the member knows it is working; back to «⟳ تحديث» when done
-    const busy = !!st.loading || autoRunning || (header.refreshButton && header.refreshButton.disabled);
+    const busy = !!st.loading || !!st.syncing || autoRunning || (header.refreshButton && header.refreshButton.disabled);
+    card.dataset.tone = tone_(s, busy);
     const go = card.querySelector('[data-act="map-refresh"]');
     if (go && go.classList.contains('is-busy') !== busy) {
       go.classList.toggle('is-busy', busy); go.textContent = busy ? '||' : '⟳ تحديث';
@@ -622,7 +633,7 @@
     }
     if (btn) { btn.dataset.sync = s.k; btn.setAttribute('aria-label', SYNC_BTN[s.k] || btn.title); }
     const box = doc.querySelector('.storage-screen'), line2 = $('storageSyncLine');
-    if (box) box.dataset.sync = s.k;
+    if (box) { box.dataset.sync = s.k; box.dataset.tone = $('mapStatus') ? $('mapStatus').dataset.tone : tone_(s, !!SYNC.state().loading || !!SYNC.state().syncing); }
     if (line2) line2.textContent = s.t;
     lastSyncKind = s.k;
     if (s.due) autoSync_();

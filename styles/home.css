@@ -331,6 +331,26 @@ body.home-page[data-view="map"]:not(.nav-full) .view-map .top-content-area{top:c
 .map-status-btn{flex-shrink:0;min-height:36px;padding:0 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--bg-card);color:var(--text-primary);font-family:inherit;font-size:13px;font-weight:700;cursor:pointer;}
 /* (3 ديسمبر) أثناء التحديث «||» بلون التطبيق وعرض ثابت — while updating, «||» in the app color at a fixed width */
 .map-status-btn.is-busy{min-width:64px;color:var(--teal);border-color:var(--teal);letter-spacing:2px;font-size:15px;}
+/* (3 ديسمبر، طلب محمد) لون الإطار من data-tone: أخضر تم التحديث، أحمر انقطع أو لم يتم، بني متقطع نسخة جديدة، وأثناء التحديث
+   ضوء أخضر يدور حول الإطار (النموذج 1) ويتوقف عند الاكتمال. data-sync يبقى للنصوص والأزرار.
+   The frame color from data-tone: green updated, red stopped/failed, dashed brown a new copy; while updating a green light
+   runs around the frame (model 1) and stops when done. */
+@property --ms-a{syntax:'<angle>';inherits:false;initial-value:0deg;}
+.map-status[data-tone]{position:relative;border-width:2px;border-style:solid;}
+.map-status[data-tone="ready"]{border-color:var(--st-green);}
+.map-status[data-tone="failed"]{border-color:var(--st-red);}
+.map-status[data-tone="pending"]{border-color:var(--st-brown);border-style:dashed;}
+.map-status[data-tone="loading"]{border-color:var(--st-green-bg);animation:msPulse 1.6s ease-in-out infinite;}
+.map-status[data-tone="loading"]::before{content:'';position:absolute;inset:-2px;border-radius:inherit;padding:2px;pointer-events:none;
+  background:conic-gradient(from var(--ms-a),transparent 0deg 230deg,var(--st-green) 315deg,#C9F7E4 340deg,transparent 360deg);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;
+  animation:msSpin 1.6s linear infinite;}
+@keyframes msSpin{to{--ms-a:360deg;}}
+@keyframes msPulse{50%{border-color:var(--st-green);}} /* احتياط لمتصفح بلا @property / a fallback without @property */
+@media (prefers-reduced-motion:reduce){
+  .map-status[data-tone="loading"]{animation:none;border-color:var(--st-green);}
+  .map-status[data-tone="loading"]::before{display:none;}
+}
 
 /* ===== وضع البحث: صف الأدوات (الأنماط، قريب، مغذي، أعطال، ⋯) ظاهر تلقائيًا ويتمرر أفقيًا، فلا ميزة مخفية خلف أيقونة؛
    وفي الوضع العادي يُفتح من أيقونته (نموذج محمد 20 أكتوبر). Search mode: the tools row shows by itself and scrolls sideways. */

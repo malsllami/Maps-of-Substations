@@ -63,4 +63,9 @@
 .storage-screen[data-sync="ready"] .sync-line,.storage-screen[data-sync="ready"] .storage-row{background:var(--st-green-bg);border:2px solid var(--st-green);}
 .storage-screen[data-sync="pending"] .sync-line,.storage-screen[data-sync="pending"] .storage-row{background:var(--st-orange-bg);border:2px dashed var(--st-orange);}
 .storage-screen[data-sync] .sync-line{color:var(--text-primary);}
+/* (3 ديسمبر) نفس ألوان إطار الخريطة من data-tone — the map frame tones */
+.storage-screen[data-tone="ready"] .sync-line{border:2px solid var(--st-green);background:var(--st-green-bg);}
+.storage-screen[data-tone="failed"] .sync-line{border:2px solid var(--st-red);background:var(--st-red-bg);}
+.storage-screen[data-tone="pending"] .sync-line{border:2px dashed var(--st-brown);background:var(--st-brown-bg);}
+.storage-screen[data-tone="loading"] .sync-line{border:2px solid var(--st-green);background:var(--st-green-bg);}
 img.mm-avatar{width:54px;height:54px;object-fit:contain;background:none;border:none;}

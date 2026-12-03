@@ -62,6 +62,7 @@
   // المزامنة ولا طريقتها. A newer known server version not yet synced — display only (the orange status bar); never changes
   // when or how syncing happens.
   let pendingVersion = null;
+  let syncing = 0; // (3 ديسمبر) عدد المزامنات الجارية / running syncs
   let loading = null;         // { loaded, total } أثناء التحميل / while loading
   let firstLoadFailed = false;
   let storageFull = false;     // (3 ديسمبر) آخر حفظ فشل لامتلاء ذاكرة الجوال / the last save failed for a full phone storage
@@ -88,7 +89,7 @@
       loaded: !!copy, count: copy ? copy.stations.length : 0, version: copy ? copy.version : null, lastSync: copy ? copy.lastSync : null,
       sizeBytes: copy ? copy.sizeBytes || 0 : 0, persisted: persisted, store: store, syncedAt: syncedAt ? new Date(syncedAt) : null,
       loading: loading ? Object.assign({}, loading) : null, resumable: loader ? loader.progress() : null, firstLoadFailed: firstLoadFailed,
-      pending: pendingVersion, storageFull: storageFull, autoResumeAt: autoNextAt || null
+      pending: pendingVersion, storageFull: storageFull, autoResumeAt: autoNextAt || null, syncing: syncing > 0
     };
   }
   function emit_(event, detail) {
@@ -310,7 +311,14 @@
 
   // ===== المزامنة التزايدية — Incremental sync =====
   /* ← { ok, persisted, changes, reason } — مزامنة تحتاج تحميلًا كاملًا تنتقل إليه تلقائيًا */
+  /* (3 ديسمبر، طلب محمد) مزامنة جارية ← state().syncing وحدثا sync-start وsync-end، فيتحرك إطار التحديث أثناءها
+   * A running sync ← state().syncing and the sync-start / sync-end events, so the update frame moves meanwhile */
   async function sync() {
+    if (!copy) return fullLoad();
+    syncing++; emit_('sync-start');
+    try { return await sync_(); } finally { syncing--; emit_('sync-end'); }
+  }
+  async function sync_() {
     if (!copy) return fullLoad();
     cycleNo++; // (21 نوفمبر) دورة جديدة / a new cycle
     if (offline_()) return { ok: false, reason: MSG.NO_DATA_OFFLINE };

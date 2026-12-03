@@ -42,7 +42,7 @@
   const ACTION_LABELS = {
     ping: 'فحص الاتصال', searchStation: 'بحث بالخادم (احتياطي)', getAllStations: 'تحميل فهرس المحطات', getDataVersion: 'فحص إصدار البيانات',
     getUpdatedStationsSince: 'مزامنة المحطات', updateCoordinates: 'تعديل إحداثية', addNewStation: 'إضافة محطة', deleteStation: 'حذف محطة',
-    getNearbyStations: 'محطات قريبة', getFeederStations: 'محطات المغذي', getMemberProfile: 'ملف العضو', getMemberProfileLite: 'ملف العضو (مختصر)',
+    getNearbyStations: 'محطات قريبة', getFeederStations: 'محطات المغذي', getStationCabinets: 'كبائن محطة', getMemberProfile: 'ملف العضو', getMemberProfileLite: 'ملف العضو (مختصر)',
     getOperationsDashboard: 'تحميل لوحة العمليات', registerUser: 'تسجيل عضو', loginByPhone: 'دخول برقم الجوال', getStats: 'الإحصاءات',
     generateLoginChallenge: 'تحدي دخول بالبصمة', verifyAssertion: 'تحقق دخول بالبصمة', generateRegisterChallenge: 'تحدي تسجيل بصمة',
     registerCredential: 'حفظ بصمة', refreshIdentityToken: 'تجديد الجلسة', getSettingsLists: 'قوائم الإعدادات', logClientError: 'تسجيل أخطاء المتصفح'
