@@ -11,6 +11,7 @@
  *   فشل أو تعليق أي ملف منها (مهلة لكل ملف) ← يفشل التثبيت وتُحذف المنفصلة، وتبقى النسخة العاملة وذاكرتها كما هي ويعيد
  *   المتصفح المحاولة لاحقًا. المكتبات الخارجية اختيارية (تُجلب عند أول استخدام). عند التفعيل فقط تحل المنفصلة محل القديمة.
  * - التحديث لا يفرض نفسه: النسخة الجديدة تنتظر حتى تطلب الصفحة التحديث (SKIP_WAITING)، ثم تتولى وتعيد الصفحة تحميل نفسها مرة واحدة.
+ *   الاستثناء (الإصدار 8): فوق عامل من كود ما قبل 8 نوفمبر (لا يعرف البطاقة الإجبارية) تتولى فور اكتمال تثبيتها.
  *
  * The V2 service worker: keeps the site opening offline, with no dynamic data.
  * - V2 files inside its scope only: from the complete stored version first (every file of one load from one version), the
@@ -24,7 +25,8 @@
  *   working version and its cache stay as they are, and the browser retries later. CDN libraries are optional (fetched on
  *   first use). Only on activation does the separate cache replace the old one.
  * - An update never forces itself: the new version waits until the page asks (SKIP_WAITING), then takes over and the page
- *   reloads itself once.
+ *   reloads itself once. The exception (release 8): over a worker from pre-8-Nov code (which has no forced card) it takes
+ *   over as soon as its install completes.
  * ============================================================ */
 importScripts('config/الإعدادات.js');
 // ختم النسخة (30 أكتوبر): المتصفح لا يكتشف نسخة جديدة إلا بتغيّر هذا الملف أو ملف الإعدادات، وتغيير أي ملف موقع آخر وحده لا
@@ -32,7 +34,7 @@ importScripts('config/الإعدادات.js');
 // The build stamp: a browser detects a new version only when this file or the config changes; any other site file alone never
 // reaches devices. Not edited by hand: the pre-commit hook updates it on every commit with a site file; the gate verifies.
 const SW_RELEASE = 7; // (8 نوفمبر) رقم الإصدار المتسلسل = SEC2_RELEASE في config/النسخة.js، ويقرؤه الخادم من هنا / the release number, read by the server from here
-const SW_BUILD = '20261203-165356';
+const SW_BUILD = '20261204-170853';
 const CONFIG = self.SEC2_CONFIG;
 const CACHE_NAME = CONFIG.SHELL_CACHE_NAME;
 const NEXT_CACHE = CACHE_NAME + '-next'; // تثبيت نسخة جديدة دون لمس العاملة / installing a new version without touching the working one
@@ -101,9 +103,28 @@ async function install_() {
   }
 }
 
+/* (4 ديسمبر، قرار محمد — الإصدار 8) هل العامل النشط من كود ما قبل 8 نوفمبر (بلا رقم نسخة)؟ ذلك الكود لا يعرف البطاقة الإجبارية
+ * ولا يجيب GET_SW_BUILD؛ فلا جواب خلال المهلة ← قديم. بلا عامل نشط (أول تثبيت) ← لا.
+ * Is the active worker from pre-8-Nov code (no version number)? That code has no forced card and never answers GET_SW_BUILD;
+ * no answer within the timeout ← old. No active worker (first install) ← no. */
+const OLD_WORKER_TIMEOUT_MS = 5000;
+function activeIsUnversioned_() {
+  const active = self.registration && self.registration.active;
+  if (!active) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const ch = new MessageChannel();
+    const timer = setTimeout(() => resolve(true), OLD_WORKER_TIMEOUT_MS);
+    ch.port1.onmessage = () => { clearTimeout(timer); resolve(false); };
+    try { active.postMessage({ type: 'GET_SW_BUILD' }, [ch.port2]); } catch (err) { clearTimeout(timer); resolve(false); }
+  });
+}
+
 self.addEventListener('install', (event) => {
-  event.waitUntil(install_());
-  // لا skipWaiting هنا: التحديث بطلب من الصفحة فقط / no skipWaiting here: the update only on the page's request
+  // التحديث بطلب من الصفحة (البطاقة) — إلا فوق كود ما قبل 8 نوفمبر: يتولى فورًا بعد اكتمال تثبيته، وصفحته القديمة تعيد
+  // تحميل نفسها عند تغيّر العامل (أمر موجود فيها)، فيتحدّث الجهاز بلا إغلاق التطبيق ولا ضغط زر.
+  // The update on the page's request (the card) — except over pre-8-Nov code: it takes over right after a complete install,
+  // and that old page reloads itself on the worker change (it already does), so the device updates with no close or tap.
+  event.waitUntil(install_().then(() => activeIsUnversioned_()).then((old) => { if (old) return self.skipWaiting(); }));
 });
 
 self.addEventListener('message', (event) => {
