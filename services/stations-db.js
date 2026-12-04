@@ -46,7 +46,9 @@
         };
         req.onsuccess = function () {
           const db = req.result;
+          const mine = dbPromise;
           db.onversionchange = function () { db.close(); dbPromise = null; };
+          db.onclose = function () { if (dbPromise === mine) dbPromise = null; }; // أغلقه النظام / closed by the system
           resolve(db);
         };
         req.onerror = function () { reject(req.error || new Error('تعذّر فتح IndexedDB')); };
@@ -55,6 +57,27 @@
       dbPromise.catch(function () { dbPromise = null; }); // يُعاد المحاولة بالطلب التالي / retried on the next call
     }
     return dbPromise;
+  }
+
+  /* (5 ديسمبر) سفاري الآيفون يقطع اتصال IndexedDB أحيانًا بعد بقاء التطبيق في الخلفية، فيبقى الاتصال المحفوظ ميتًا ويفشل
+   * كل حفظ حتى إعادة فتح التطبيق («Attempt to get a record from database without an in-progress transaction»).
+   * لهذا النوع فقط: يُغلق الاتصال الميت، ويُفتح اتصال جديد، وتُعاد العملية مرة واحدة. أي خطأ آخر (الذاكرة ممتلئة…) كما هو.
+   * Safari sometimes drops the IndexedDB connection after the app sat in the background; the cached connection stays dead
+   * and every save fails until reopen. For that kind only: drop it, open a fresh one and retry once. */
+  const STALE_RE = /in-progress transaction|server lost|connection is closing|database connection/i;
+  function isStale_(e) {
+    return !!e && (e.name === 'InvalidStateError' || e.name === 'TransactionInactiveError' || STALE_RE.test(String(e.message || '')));
+  }
+  function dropDb_() {
+    const p = dbPromise; dbPromise = null;
+    if (p) p.then(function (db) { try { db.close(); } catch (e) { /* مغلق أصلًا / already closed */ } }, function () {});
+  }
+  function withDb_(fn) {
+    return open_().then(fn).catch(function (e) {
+      if (!isStale_(e)) throw e;
+      dropDb_();
+      return open_().then(fn);
+    });
   }
 
   /* الكتابات بالتتابع داخل الصفحة (المزامنة والتحميل الكامل والمسح لا تتداخل) — Writes run one at a time within the page */
@@ -67,7 +90,7 @@
 
   /* النسخة المعتمدة أو null — The committed copy, or null */
   function read() {
-    return open_().then(function (db) {
+    return withDb_(function (db) {
       return new Promise(function (resolve, reject) {
         const req = db.transaction(STORE, 'readonly').objectStore(STORE).get(CURRENT);
         req.onsuccess = function () { resolve(req.result || null); };
@@ -98,7 +121,7 @@
       count: snapshot.stations.length, sizeBytes: sizeOf_(snapshot.stations), savedAt: Date.now()
     };
     return serial_(function () {
-      return open_().then(function (db) {
+      return withDb_(function (db) {
         return new Promise(function (resolve, reject) {
           let tx;
           try { tx = db.transaction(STORE, 'readwrite', { durability: 'strict' }); } catch (e) { tx = db.transaction(STORE, 'readwrite'); }
@@ -122,7 +145,7 @@
   /* مسح النسخة (زر «مسح البيانات المؤقتة» فقط) — Clears the copy (the «clear temporary data» button only) */
   function clear() {
     return serial_(function () {
-      return open_().then(function (db) {
+      return withDb_(function (db) {
         return new Promise(function (resolve, reject) {
           const tx = db.transaction(STORE, 'readwrite');
           tx.objectStore(STORE).delete(CURRENT);
@@ -245,7 +268,7 @@
    * never stops the load — it resumes from memory as before. */
   const PARTIAL_META = 'partial-meta', PARTIAL_PREFIX = 'partial-';
   function tx_(mode, fn) {
-    return open_().then(function (db) {
+    return withDb_(function (db) {
       return new Promise(function (resolve, reject) {
         const tx = db.transaction(STORE, mode); let out;
         tx.oncomplete = function () { resolve(out); };
