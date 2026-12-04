@@ -31,6 +31,8 @@
   --accent-ink:#2B1F00;
 }
 [data-theme="dark"]{
+  /* (4 ديسمبر، طلب محمد — الإصدار 8) لون نص «تم التحديث» أخضر بلون الإطار، و«نسخة جديدة» بني — the frame-colored status text */
+  --st-green-ink:#2BC48A; --st-brown-ink:#D19A63;
   --bg:#07111F;
   --bg-elev:#112440;
   --bg-card:#0C1B30;
@@ -49,6 +51,7 @@
   --c-sub-bg:#18365A;   --c-sub-fg:#9CC8F7;   --c-sub-line:#3A6FAE;    /* التحويل — substations */
   --c-sw-bg:#3D2A17;    --c-sw-fg:#F5A55A;    --c-sw-line:#9A5E28;     /* السكاكين الهوائية (11 نوفمبر) — air-break switches */
   --sw:#E8833A; --sw-soft:rgba(232,131,58,0.14);
+  --sw-bs:#F5A962; --sw-lbs:#C2621C; /* (4 ديسمبر، طلب محمد) العادية أفتح والسمارت أغمق — BS lighter, LBS darker */
   --c-cab-bg:#2E2142;   --c-cab-fg:#B79CF2;   --c-cab-line:#6E52A8;    /* كبائن التوزيع (19 نوفمبر) — distribution cabinets */
   --cab:#9B7BE8; --cab-soft:rgba(155,123,232,0.14);
   --c-out-bg:#3A3115;   --c-out-fg:#E8C66E;   --c-out-line:#A88A3A;    /* (2 ديسمبر) الأعطال — ذهبي مثل خطها على الخريطة / outages, gold like their map line */
@@ -69,6 +72,7 @@
   color-scheme:dark;
 }
 [data-theme="light"]{
+  --st-green-ink:#12764E; --st-brown-ink:#6E4219; /* (4 ديسمبر) أخضر غامق وبني غامق مقروءان على الأبيض / dark green, dark brown */
   --bg:#E9EDEC;          /* أغمق قليلًا فتبرز البطاقات البيضاء (ملاحظة محمد) — a touch darker so white cards stand out */
   --bg-elev:#E8EEEC;
   --bg-card:#FFFFFF;
@@ -87,6 +91,7 @@
   --c-sub-bg:#E4EFFB;   --c-sub-fg:#1D4F8F;   --c-sub-line:#94B9E6;
   --c-sw-bg:#FCEBDD;    --c-sw-fg:#8F420C;    --c-sw-line:#EDB487;
   --sw:#C9641E; --sw-soft:rgba(201,100,30,0.10);
+  --sw-bs:#E08A3C; --sw-lbs:#9A4A12;
   --c-cab-bg:#EFE8FC;   --c-cab-fg:#5B3BA8;   --c-cab-line:#C4B2EE;
   --cab:#7A55D0; --cab-soft:rgba(122,85,208,0.10);
   --c-out-bg:#FBF3DC;   --c-out-fg:#7A5A0E;   --c-out-line:#D9BC6A;

@@ -83,7 +83,7 @@
   function switchesRow_(d) {
     if (num_(d.totalSwitches) === null) return '';
     return '<div class="ops-pill ops-pill-sw" data-role="switches"><div class="ops-sw-head"><span class="ops-sw-mark">◆</span><span>السكاكين الكهربائية</span><b>' + show_(d.totalSwitches) + '</b></div>' +
-      '<div class="ops-sw-split"><span>عادية BS <b>' + show_(d.switchesBS) + '</b></span><i></i><span>سمارت LBS <b>' + show_(d.switchesLBS) + '</b></span></div></div>';
+      '<div class="ops-sw-split"><span class="ops-sw-bs">عادية BS <b>' + show_(d.switchesBS) + '</b></span><i></i><span class="ops-sw-lbs">سمارت LBS <b>' + show_(d.switchesLBS) + '</b></span></div></div>';
   }
   /* (11 نوفمبر، تصميم محمد 1) تقدّم التحديث: شريط حتى النسبة مع علامة الهدف، وثلاث خانات (حدّث، الباقي للهدف، الإجبار)
    * The update progress (Mohammed's design 1): a bar to the share with the target mark, and three cells */
@@ -242,7 +242,9 @@
         '<div class="ops-status-title">🗄️ عمليات خصائص السكربت اليوم</div><div class="ops-status-count-line"><b class="ops-status-count">' + show_(d.propOpsToday) + '</b> من <b class="ops-status-count">' + show_(d.propOpsLimit) + '</b> عملية</div>' +
         '<div class="ops-status-note">عدّاد داخلي لعمليات خصائص السكربت التي رصدها النظام — وليس قراءة من جوجل للحصة المتبقية. الحد المعروض (' + show_(d.propOpsLimit) + ') هو الحد المنشور للحسابات المجانية، للمقارنة فقط.</div></div></div>' : '';
       const summary = d.alertsSummary && typeof d.alertsSummary === 'object' ? d.alertsSummary : {};
-      const problems = Array.isArray(d.problems) ? d.problems : [];
+      const allProblems = Array.isArray(d.problems) ? d.problems : [];
+      lastProblems = allProblems; lastAlerts = d.alertsRecent;
+      const problems = allProblems.filter(function (p) { return !isHidden_(p); }), hiddenCount = allProblems.length - problems.length;
       const logTotal = Object.keys(summary).reduce(function (a, c) { return a + (num_(summary[c]) || 0); }, 0);
       main.innerHTML =
         // لوحة العمليات: ثلاث بطاقات (تصميم محمد، 15 أكتوبر) — the operations board: three tiles (Mohammed's design)
@@ -281,7 +283,10 @@
           // Every problem at every level: current level, status, distinct members and occurrences kept separate
           // (21 نوفمبر، النموذج 1) كل مشكلة سطر بشريط جانبي — (3 ديسمبر) أحمر «خطأ مهم جدًا» أو أصفر «خطأ عابر»، الأحدث أولًا
           // each problem a row with a red «very important error» or yellow «transient error» side stripe, newest first
-          (problems.length ? '<div class="log-problems-title">أحدث المشاكل <span class="prob-legend"><i class="is-red"></i>خطأ مهم جدًا <i class="is-yellow"></i>خطأ عابر</span></div>' +
+          (allProblems.length ? '<div class="log-problems-title">أحدث المشاكل <span class="prob-legend"><i class="is-red"></i>خطأ مهم جدًا <i class="is-yellow"></i>خطأ عابر</span></div>' +
+            // (4 ديسمبر، طلب محمد) نسخ الكل، وإظهار ما أُخفي — copy all, and show what was hidden
+            '<div class="prob-tools">' + (problems.length ? '<button type="button" class="prob-tool" data-act="prob-copy-all">📋 نسخ الكل</button>' : '') +
+              (hiddenCount ? '<button type="button" class="prob-tool" data-act="prob-unhide">إظهار المخفي (' + hiddenCount + ')</button>' : '') + '</div>' +
             '<div class="prob-list" data-role="problems">' + problems.map(problemRow_).join('') + '</div>' : '') + '</div></div></div>';
       renderAlerts_(d.alertsRecent);
       CARDS.forEach(function (name) { loadCard_(name); });
@@ -307,10 +312,84 @@
         ' <b class="alert-item-cat">' + esc(p.category || '') + ':</b> <span class="alert-item-msg">' + esc(p.message) + '</span>' +
         (parts.length ? '<span class="alert-item-more">' + esc(parts.join(' · ')) + '</span>' : '') +
         '<b class="alert-item-count">' + show_(p.members) + ' عضو · ' + times_(p.count) + '</b>' +
-        (isNaN(first.getTime()) ? '' : '<span class="alert-item-age">' + esc(D.relativeTime(first).replace(/^قبل /, 'منذ ')) + '</span>') + '</span>';
+        (isNaN(first.getTime()) ? '' : '<span class="alert-item-age">' + esc(D.relativeTime(first).replace(/^قبل /, 'منذ ')) + '</span>') +
+        actBtns_(p) + '</span>';
     }
+    // ===== (4 ديسمبر، طلب محمد — الإصدار 8) نسخ الأخطاء وإخفاؤها من اللوحة — copying errors and hiding them from the dashboard =====
+    // الإخفاء على هذا الجهاز فقط، والصف يبقى في شيت «سجل الأخطاء»؛ ويعود الخطأ وحده إن تكرر بعد إخفائه (عدد أو وقت أحدث)
+    // Hiding is on this device only and the row stays in the sheet; an error comes back by itself if it recurs after hiding
+    const HIDDEN_KEY = 'sec2-admin-hidden-problems', HIDDEN_MAX = 300;
+    let lastProblems = [], lastAlerts = [];
+    function problemKey_(p) { return String(p.code || p.category || '') + '|' + String(p.message || ''); }
+    function readHidden_() { try { return JSON.parse(global.localStorage.getItem(HIDDEN_KEY) || '{}') || {}; } catch (e) { return {}; } }
+    function writeHidden_(h) {
+      const keys = Object.keys(h);
+      if (keys.length > HIDDEN_MAX) keys.sort(function (a, b) { return (h[a].at || 0) - (h[b].at || 0); }).slice(0, keys.length - HIDDEN_MAX).forEach(function (k) { delete h[k]; });
+      try { global.localStorage.setItem(HIDDEN_KEY, JSON.stringify(h)); } catch (e) { /* تخزين ممتلئ أو محظور / storage full or blocked */ }
+    }
+    function isHidden_(p) {
+      const h = readHidden_()[problemKey_(p)];
+      if (!h) return false;
+      const last = new Date(p.lastSeen || p.firstSeen).getTime();
+      return !((Number(p.count) || 0) > (h.count || 0) || (isFinite(last) && last > (h.last || 0)));
+    }
+    function hide_(key) {
+      const p = lastProblems.concat(Array.isArray(lastAlerts) ? lastAlerts : []).filter(function (x) { return x && problemKey_(x) === key; })[0];
+      if (!p) return;
+      const h = readHidden_();
+      h[key] = { count: Math.max(Number(p.count) || 0, h[key] ? h[key].count : 0), last: new Date(p.lastSeen || p.firstSeen).getTime() || 0, at: Date.now() };
+      writeHidden_(h);
+    }
+    /* نص الخطأ للنسخ: كل تفاصيله في أسطر — an error's text for copying: every detail on its own line */
+    function problemText_(p) {
+      const red = p.color ? p.color === 'red' : ['حرج جدًا', 'مهم جدًا', 'خطأ مهم', 'خطأ مهم جدًا'].indexOf(p.level || p.base) !== -1;
+      const lines = [(red ? 'خطأ مهم جدًا' : 'خطأ عابر') + ' — ' + (p.category || '') + ': ' + (p.message || '')];
+      if (p.outcome) lines.push('النتيجة: ' + p.outcome);
+      const broke = new Date(p.brokeAt), back = new Date(p.backAt), first = new Date(p.firstSeen), last = new Date(p.lastSeen);
+      if (!isNaN(broke.getTime())) lines.push('الانقطاع: ' + D.time(broke) + (!isNaN(back.getTime()) ? ' — العودة: ' + D.time(back) : ' — لم يُعرف وقت العودة'));
+      if (p.duration) lines.push('المدة: ' + p.duration);
+      if (p.code || p.source) lines.push('الرمز: ' + (p.code || p.source));
+      if (p.devices && p.devices.length) lines.push('الأجهزة: ' + p.devices.join('، '));
+      lines.push('الأعضاء: ' + (p.members || 0) + ' — المرات: ' + (p.count || 0));
+      if (!isNaN(first.getTime())) lines.push('أول ظهور: ' + D.relativeTime(first));
+      if (!isNaN(last.getTime())) lines.push('آخر ظهور: ' + D.relativeTime(last));
+      return lines.join('\n');
+    }
+    async function copy_(text, btn) {
+      let done = false;
+      try { await global.navigator.clipboard.writeText(text); done = true; } catch (e) {
+        try { // احتياط لمتصفح بلا صلاحية الحافظة / a fallback without clipboard permission
+          const ta = global.document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+          global.document.body.appendChild(ta); ta.select(); done = global.document.execCommand('copy'); ta.remove();
+        } catch (x) { done = false; }
+      }
+      if (!btn) return;
+      const old = btn.dataset.label || btn.textContent; btn.dataset.label = old;
+      btn.textContent = done ? '✓ نُسخ' : 'تعذّر النسخ';
+      global.setTimeout(function () { btn.textContent = old; }, 1600);
+    }
+    function onProblemAct_(t) {
+      const act = t.dataset.act, key = t.dataset.key;
+      const all = lastProblems.filter(function (p) { return !isHidden_(p); });
+      if (act === 'prob-copy-all') { copy_(all.map(problemText_).join('\n\n— — —\n\n'), t); return; }
+      if (act === 'prob-unhide') { try { global.localStorage.removeItem(HIDDEN_KEY); } catch (e) { /* لا شيء / nothing */ } rerenderProblems_(); return; }
+      const p = lastProblems.concat(Array.isArray(lastAlerts) ? lastAlerts : []).filter(function (x) { return x && problemKey_(x) === key; })[0];
+      if (!p) return;
+      if (act === 'prob-copy') { copy_(problemText_(p), t); return; }
+      if (act === 'prob-hide') { hide_(key); rerenderProblems_(); }
+    }
+    /* إعادة رسم قائمة المشاكل والشريط بلا طلب للخادم — redraw the list and the strip with no server request */
+    function rerenderProblems_() {
+      const list = main.querySelector('[data-role="problems"]'), tools = main.querySelector('.prob-tools');
+      const shown = lastProblems.filter(function (p) { return !isHidden_(p); }), hiddenCount = lastProblems.length - shown.length;
+      if (list) list.innerHTML = shown.map(problemRow_).join('');
+      if (tools) tools.innerHTML = (shown.length ? '<button type="button" class="prob-tool" data-act="prob-copy-all">📋 نسخ الكل</button>' : '') +
+        (hiddenCount ? '<button type="button" class="prob-tool" data-act="prob-unhide">إظهار المخفي (' + hiddenCount + ')</button>' : '');
+      renderAlerts_(lastAlerts);
+    }
+
     function renderAlerts_(list) {
-      const items = (Array.isArray(list) ? list : []).filter(function (p) { return p && p.message; });
+      const items = (Array.isArray(list) ? list : []).filter(function (p) { return p && p.message && !isHidden_(p); });
       alerts.hidden = !items.length;
       if (!items.length) { alerts.innerHTML = ''; return; }
       const row = items.map(alertItem_).join('');
@@ -338,7 +417,13 @@
         (p.outcome ? '<div class="prob-outcome">' + esc(p.outcome) + '</div>' : '') + times +
         '<div class="prob-sub">' + esc(p.code || p.source) + (p.devices && p.devices.length ? ' · ' + esc(p.devices.join('، ')) : '') + '</div></div>' +
         '<div class="prob-side"><span class="prob-level">' + esc(red ? 'خطأ مهم جدًا' : 'خطأ عابر') + '</span><span class="mono">' + show_(p.members) + ' عضو · ×' + show_(p.count) + '</span>' +
-        (isNaN(last.getTime()) ? '' : '<span>' + dateCell(last) + ' ' + esc(D.time(last)) + '</span>') + '</div></div>';
+        (isNaN(last.getTime()) ? '' : '<span>' + dateCell(last) + ' ' + esc(D.time(last)) + '</span>') + actBtns_(p) + '</div></div>';
+    }
+    /* زرّا «نسخ» و«إخفاء» لكل خطأ — the «copy» and «hide» buttons of an error */
+    function actBtns_(p) {
+      const k = esc(problemKey_(p));
+      return '<span class="prob-acts"><button type="button" class="prob-act" data-act="prob-copy" data-key="' + k + '" title="نسخ تفاصيل الخطأ">📋 نسخ</button>' +
+        '<button type="button" class="prob-act" data-act="prob-hide" data-key="' + k + '" title="إخفاء من اللوحة — يبقى في شيت «سجل الأخطاء» ويعود إن تكرر">✓ إخفاء</button></span>';
     }
     /* شارة الدرجة — the severity badge */
     function levelBadge_(level) {
@@ -576,6 +661,8 @@
       const more = e.target.closest('[data-detail]');
       if (more && o.onOpenDetail) { o.onOpenDetail(more.dataset.detail); return; }
       if (e.target.closest('[data-act="retry"]')) { load(true); return; }
+      const pa = e.target.closest('[data-act^="prob-"]');
+      if (pa) { e.stopPropagation(); onProblemAct_(pa); return; }
       const allReq = e.target.closest('[data-act="all-requests"]');
       if (allReq) { // كل أنواع الطلبات / every request type
         const card = allReq.closest('.ops-breakdown-card'), extra = card.querySelectorAll('[data-extra]'), open = extra.length && extra[0].hidden;

@@ -68,4 +68,6 @@
 .storage-screen[data-tone="failed"] .sync-line{border:2px solid var(--st-red);background:var(--st-red-bg);}
 .storage-screen[data-tone="pending"] .sync-line{border:2px dashed var(--st-brown);background:var(--st-brown-bg);}
 .storage-screen[data-tone="loading"] .sync-line{border:2px solid var(--st-green);background:var(--st-green-bg);}
+.storage-screen[data-tone="ready"] .sync-line{color:var(--st-green-ink);} /* (4 ديسمبر) نص بلون الإطار / the text in the frame color */
+.storage-screen[data-tone="pending"] .sync-line{color:var(--st-brown-ink);}
 img.mm-avatar{width:54px;height:54px;object-fit:contain;background:none;border:none;}

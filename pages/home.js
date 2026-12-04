@@ -226,7 +226,9 @@
     const blocked = function () { return SecNavView.isActive(); };
     // (19 نوفمبر، تصميم محمد) «كبائن التوزيع» بعد «مغذي» وقبل «أعطال»: رقم المحطة ← كبائنها بالتسلسل والمسافة و«انطلاق»
     // «distribution cabinets» after «feeder» and before «outage»: a station number ← its cabinets, distance and «go»
+    // (4 ديسمبر، طلب محمد) الزر يأخذ المحطة المفتوحة مثل «قريب» و«مغذي» — the button takes the open station like «nearby» and «feeder»
     cabinets = SecCabinetsTool.mountMap(view, { stations: function () { return SYNC.state().loaded ? SYNC.stations() : null; }, isBlocked: blocked,
+      getStation: function () { return current; },
       onStart: function () { tools.stop(); outageMap.clear(); nearby.reset(); recentMap.clear(); },
       onNavigate: function (s) { return SecNavView.start(s); } });
     outageMap = SecOutageSearch.mountMap(view, { onStart: function () { tools.stop(); nearby.reset(); cabinets.clear(); recentMap.clear(); }, isBlocked: blocked,
@@ -519,6 +521,8 @@
     let res = null;
     try { res = loaded ? await SYNC.sync() : await SYNC.fullLoad({ onProgress: progress_ }); } catch (e) { res = { ok: false }; }
     finally { header.refreshButton.disabled = false; header.refreshButton.classList.remove('spinning'); afterLoad_(); paintSync_(); }
+    // (4 ديسمبر، طلب محمد) نغمة اكتمال التحديث الذي ضغطه العضو (ولو بلا جديد) — the completion tone for a pressed refresh
+    if (res && res.ok !== false && !res.needsFullLoad && global.SecDoneTone) global.SecDoneTone.play();
     // فشل بلا «اضغط للمتابعة» ← السبب واضحًا — a failure without «tap to continue» ← the reason, clearly
     const st = SYNC.state();
     if (res && res.ok === false && !(!st.loaded && st.resumable)) {

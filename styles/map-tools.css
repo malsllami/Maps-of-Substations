@@ -75,11 +75,8 @@
 .map-tool-hint button{pointer-events:auto;}
 body:not(.nav-full) .view-map .map-panels > .outage-missing{border-color:rgba(224,101,79,0.6);}
 
-/* (19 نوفمبر، تصميم محمد) أداة «كبائن التوزيع»: حقل رقم المحطة، وقائمة الكبائن بشريط بنفسجي على طرف كل سطر (تصميم 4)
-   The «distribution cabinets» tool: the station field and the list, a purple bar on each row's edge (design 4) */
-.cab-input{width:100%;background:var(--bg);border:1px solid var(--border-strong);border-radius:10px;padding:10px 12px;color:var(--text-primary);
-  font-family:'JetBrains Mono',monospace;font-size:15px;direction:ltr;text-align:right;outline:none;}
-.cab-input:focus{border-color:var(--cab);}
+/* (19 نوفمبر، تصميم محمد) أداة «كبائن التوزيع»: قائمة الكبائن بشريط بنفسجي على طرف كل سطر (تصميم 4)؛ (4 ديسمبر) بلا حقل — للمحطة المفتوحة
+   The «distribution cabinets» tool: the list, a purple bar on each row's edge (design 4); no field since 4 Dec — the open station */
 .cab-list{position:relative;z-index:6;width:100%;background:var(--bg-card);border-bottom:1px solid var(--border-strong);padding:10px 12px;
   display:flex;flex-direction:column;gap:6px;max-height:42vh;overflow-y:auto;}
 .cab-list-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;color:var(--c-cab-fg);}

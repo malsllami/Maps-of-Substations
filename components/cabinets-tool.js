@@ -19,9 +19,10 @@
   if (!Q || !H || !TI) throw new Error('cabinets-tool.js يحتاج station-query.js وhtml.js وtext-input.js قبله / needs station-query.js, html.js and text-input.js first');
   const COLOR = '#9B7BE8';
   const MSG = {
-    TITLE: 'كبائن التوزيع — اكتب رقم المحطة',
-    STATION_REQUIRED: 'اكتب رقم المحطة (أرقام فقط)',
-    NO_COPY: 'نسخة المحطات لم تُحمَّل بعد — انتظر اكتمال التحميل',
+    // (4 ديسمبر، طلب محمد — الإصدار 8) الزر يعرض كبائن المحطة المفتوحة مثل «قريب» و«مغذي»، بلا مربع بحث
+    // the button shows the open station's cabinets like «nearby» and «feeder», with no search box
+    OPEN_FIRST: 'افتح محطة توزيع أولًا، ثم اضغط «كبائن توزيع» لعرض كبائنها',
+    DIST_ONLY: 'الكبائن تتبع محطات التوزيع فقط — افتح محطة توزيع',
     NONE: 'لا توجد كبائن مسجّلة للمحطة ',
     CHECKING: 'جارٍ التأكد من الخادم…',
     UNVERIFIED: function (st, hasCopy) { return (hasCopy ? 'لا توجد كبائن للمحطة ' + st + ' في النسخة المحفوظة' : 'نسخة المحطات لم تُحمَّل بعد') + ' — تعذّر التأكد من الخادم'; },
@@ -46,19 +47,20 @@
     const o = opts || {};
     const map = view.map, L = global.L, doc = global.document;
     let markers = [], shown = [], seq = 0;
-    view.tools.insertAdjacentHTML('beforeend', '<button type="button" class="toolbar-btn" data-cabinets="toggle" title="كبائن التوزيع لمحطة"><span class="tb-icon">▣</span><span class="tb-label">كبائن توزيع</span></button>');
-    view.panels.insertAdjacentHTML('beforeend', '<div class="outage-panel cab-panel" data-role="cab-panel">' +
-      '<div class="outage-panel-title">' + MSG.TITLE + '</div>' +
-      '<input class="cab-input" data-role="cab-input" inputmode="numeric" placeholder="مثال: 39070" autocomplete="new-password" data-lpignore="true" data-form-type="other" autocorrect="off" autocapitalize="off" spellcheck="false">' +
-      '<div class="outage-error" data-role="cab-error" role="alert"></div><button type="button" class="outage-submit-btn" data-act="cab-show">عرض الكبائن</button></div>');
-    const panel = view.panels.querySelector('[data-role="cab-panel"]'), btn = view.tools.querySelector('[data-cabinets="toggle"]');
-    const input = panel.querySelector('[data-role="cab-input"]'), err = panel.querySelector('[data-role="cab-error"]');
-    TI.digits(input);
+    view.tools.insertAdjacentHTML('beforeend', '<button type="button" class="toolbar-btn" data-cabinets="toggle" title="كبائن التوزيع للمحطة المفتوحة"><span class="tb-icon">▣</span><span class="tb-label">كبائن توزيع</span></button>');
+    const btn = view.tools.querySelector('[data-cabinets="toggle"]');
 
     function clear() {
       seq++;
       markers.forEach(function (m) { map.removeLayer(m); }); markers = []; shown = [];
       const card = view.panels.querySelector('[data-role="cab-list"]'); if (card) card.remove();
+      btn.classList.remove('active');
+    }
+    /* بطاقة رسالة بنفس شكل القائمة (لا كبائن، أو افتح محطة) — a message card shaped like the list */
+    function messageCard_(title, text) {
+      clear();
+      listCard_(title, [], text);
+      btn.classList.add('active');
     }
     function icon_(n) {
       return L.divIcon({ className: '', iconSize: [26, 26], iconAnchor: [13, 13], html: '<div class="outage-letter cab-pin" style="background:' + COLOR + '">' + n + '</div>' });
@@ -69,7 +71,7 @@
       const card = doc.createElement('div');
       card.className = 'cab-list'; card.dataset.role = 'cab-list';
       const head = doc.createElement('div'); head.className = 'cab-list-head';
-      const t = doc.createElement('b'); t.textContent = 'كبائن المحطة ' + station + ' (' + rows.length + ')';
+      const t = doc.createElement('b'); t.textContent = /^\d/.test(String(station)) ? 'كبائن المحطة ' + station + ' (' + rows.length + ')' : String(station);
       const x = doc.createElement('button'); x.type = 'button'; x.className = 'outage-missing-x'; x.setAttribute('aria-label', 'إغلاق'); x.textContent = '✕';
       x.addEventListener('click', clear);
       head.append(t, x);
@@ -86,6 +88,7 @@
         card.appendChild(row);
       });
       view.panels.appendChild(card);
+      btn.classList.add('active');
     }
 
     /* كبائن المحطة من الخادم ← { cabinets, stationInfo } أو null (بلا إنترنت/تعذّر)؛ وُجدت ← النسخة ناقصة فتُزامَن بالخلفية
@@ -103,9 +106,8 @@
     }
 
     async function show(rawStation) {
-      const station = TI.normalizeCode(String(rawStation !== undefined ? rawStation : input.value)).replace(/[^0-9]/g, '');
-      err.textContent = '';
-      if (!station) { err.textContent = MSG.STATION_REQUIRED; return null; }
+      const station = TI.normalizeCode(String(rawStation == null ? '' : rawStation)).replace(/[^0-9]/g, '');
+      if (!station) { messageCard_('كبائن التوزيع', MSG.OPEN_FIRST); return null; }
       if (o.isBlocked && o.isBlocked()) return null;
       const all = o.stations ? o.stations() : null;
       let cabs = all ? Q.cabinetsOf(all, station).filter(Q.hasCoordinates) : [], serverStation = null;
@@ -113,14 +115,13 @@
         // (3 ديسمبر، طلب محمد) لا نسخة أو لا كبائن فيها ← الخادم — no copy or none in it ← the server
         const ask = seq, srv = await fromServer_(station);
         if (ask !== seq) return null; // أُغلقت أثناء الطلب / closed meanwhile
-        if (!srv) { err.textContent = MSG.UNVERIFIED(station, !!all); return all ? { station: station, cabinets: [], unverified: true } : null; }
+        if (!srv) { messageCard_('كبائن المحطة ' + station, MSG.UNVERIFIED(station, !!all)); return all ? { station: station, cabinets: [], unverified: true } : null; }
         cabs = srv.cabinets.filter(Q.hasCoordinates); serverStation = srv.stationInfo;
-        if (!cabs.length) { err.textContent = MSG.NONE + station; return { station: station, cabinets: [] }; }
+        if (!cabs.length) { messageCard_('كبائن المحطة ' + station, MSG.NONE + station); return { station: station, cabinets: [] }; }
       }
       clear();
       const my = seq;
       if (o.onStart) { try { o.onStart(); } catch (e) { /* لا شيء / nothing */ } }
-      panel.classList.remove('show');
       // العلامات فورًا، والمسافة بعد تحديد الموقع — the markers at once, the distance once located
       const bounds = [];
       cabs.forEach(function (s) {
@@ -149,23 +150,32 @@
       return { station: station, cabinets: rows };
     }
 
-    function onToolsClick_(e) { if (e.target.closest('[data-cabinets="toggle"]')) { e.stopPropagation(); panel.classList.toggle('show'); if (panel.classList.contains('show')) input.focus(); } }
-    function onPanelClick_(e) { if (e.target.closest('[data-act="cab-show"]')) show(); }
-    function onKey_(e) { if (e.key === 'Enter') show(); }
-    function onDocClick_(e) { if (!btn.contains(e.target) && !panel.contains(e.target)) panel.classList.remove('show'); }
+    /* الزر: كبائن المحطة المفتوحة (الكبينة المفتوحة ← كبائن محطتها)، والضغط مرة ثانية يغلقها — the open station's cabinets; again closes */
+    function stationOf_(s) {
+      if (!s) return { msg: MSG.OPEN_FIRST };
+      if (Q.isCabinet(s)) { const p = Q.cabinetParts(s.id); return p ? { station: p.station } : { msg: MSG.OPEN_FIRST }; }
+      if (Q.kindOf(s) !== 'dist') return { msg: MSG.DIST_ONLY };
+      return { station: String(s.id).trim() };
+    }
+    function onToolsClick_(e) {
+      if (!e.target.closest('[data-cabinets="toggle"]')) return;
+      e.stopPropagation();
+      if (btn.classList.contains('active')) { clear(); return; }
+      if (o.isBlocked && o.isBlocked()) return;
+      const pick = stationOf_(o.getStation ? o.getStation() : null);
+      if (pick.msg) { messageCard_('كبائن التوزيع', pick.msg); return; }
+      if (!/^\d+$/.test(pick.station)) { messageCard_('كبائن المحطة ' + pick.station, MSG.NONE + pick.station); return; }
+      show(pick.station);
+    }
     view.tools.addEventListener('click', onToolsClick_);
-    panel.addEventListener('click', onPanelClick_);
-    input.addEventListener('keydown', onKey_);
-    doc.addEventListener('click', onDocClick_);
 
     return {
       show: show, clear: clear,
       list: function () { return shown.map(function (r) { return { id: r.s.id, km: r.km }; }); },
       destroy: function () {
         clear();
-        view.tools.removeEventListener('click', onToolsClick_); panel.removeEventListener('click', onPanelClick_);
-        input.removeEventListener('keydown', onKey_); doc.removeEventListener('click', onDocClick_);
-        btn.remove(); panel.remove();
+        view.tools.removeEventListener('click', onToolsClick_);
+        btn.remove();
       }
     };
   }

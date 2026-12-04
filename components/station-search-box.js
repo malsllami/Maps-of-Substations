@@ -67,14 +67,15 @@
     // the kind's prefix written before the number: «C/» for a cabinet, «BS-»/«LBS-» for a switch — the member types digits only
     const PREFIX_CHIP = '<bdi class="ssb-prefix" data-role="prefix" dir="ltr" hidden></bdi>';
     const PANEL = '<div class="ssb-panel" data-role="kinds" role="radiogroup" aria-label="نوع البحث">' +
-      '<span class="ssb-head" data-head="station">' + KIND_SVG.dist + '<span>محطات توزيع</span></span>' +
+      // (4 ديسمبر، طلب محمد) الجوال: «توزيع» و«تحويل» بدل «محطات…» المقطوعة، ولكل نوع لونه — on phones the short label, each kind its color
+      '<span class="ssb-head ssb-head-dist" data-head="station">' + KIND_SVG.dist + '<span><span class="ssb-long">محطات </span>توزيع</span></span>' +
       '<span class="ssb-head ssb-head-cab" data-head="cab">' + KIND_SVG.cab + '<span>كبائن</span></span>' + // (19 نوفمبر) الخيار 1 / option 1
       '<span class="ssb-head ssb-head-sw" data-head="sw">' + KIND_SVG.sw + '<span>سكينة هوائية</span></span>' +
-      '<span class="ssb-head" data-head="abc">' + KIND_SVG.sub + '<span>محطات تحويل</span></span>' +
-      '<button type="button" class="ssb-mode" data-mode="station" role="radio">' + KIND_SVG.pin + '<span>محطة</span></button>' +
+      '<span class="ssb-head ssb-head-sub" data-head="abc">' + KIND_SVG.sub + '<span><span class="ssb-long">محطات </span>تحويل</span></span>' +
+      '<button type="button" class="ssb-mode ssb-dist" data-mode="station" role="radio">' + KIND_SVG.pin + '<span>محطة</span></button>' +
       '<button type="button" class="ssb-mode ssb-cab" data-mode="cab" role="radio" dir="ltr">C</button>' +
       Q.SWITCH_PREFIXES.map(function (x) { return '<button type="button" class="ssb-mode ssb-sw" data-mode="' + x + '" role="radio" dir="ltr">' + x + '</button>'; }).join('') +
-      '<button type="button" class="ssb-mode" data-mode="abc" role="radio" dir="ltr">' + KIND_SVG.kb + '<span>ABC</span></button></div>';
+      '<button type="button" class="ssb-mode ssb-sub" data-mode="abc" role="radio" dir="ltr">' + KIND_SVG.kb + '<span>ABC</span></button></div>';
     container.innerHTML = PANEL + (lens
       ? '<div class="search-lens" data-role="box">' + LENS_SVG + '<input data-role="input" placeholder="مثال: 39070 أو ABN" aria-label="رقم المحطة"' + NOFILL + '>' + PREFIX_CHIP + '</div>' +
         '<div class="search-hint" data-role="hint" role="status"></div><div class="search-progress" data-role="progress">' + PROGRESS + '</div>'

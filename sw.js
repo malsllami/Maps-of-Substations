@@ -33,8 +33,8 @@ importScripts('config/الإعدادات.js');
 // يصل للأجهزة. لا يُعدَّل يدويًا: خطاف pre-commit يحدّثه مع كل commit فيه ملف موقع، واختبار البوابة test_sw_build.js يتحقق.
 // The build stamp: a browser detects a new version only when this file or the config changes; any other site file alone never
 // reaches devices. Not edited by hand: the pre-commit hook updates it on every commit with a site file; the gate verifies.
-const SW_RELEASE = 7; // (8 نوفمبر) رقم الإصدار المتسلسل = SEC2_RELEASE في config/النسخة.js، ويقرؤه الخادم من هنا / the release number, read by the server from here
-const SW_BUILD = '20261204-170853';
+const SW_RELEASE = 8; // (8 نوفمبر) رقم الإصدار المتسلسل = SEC2_RELEASE في config/النسخة.js، ويقرؤه الخادم من هنا / the release number, read by the server from here
+const SW_BUILD = '20261204-174346';
 const CONFIG = self.SEC2_CONFIG;
 const CACHE_NAME = CONFIG.SHELL_CACHE_NAME;
 const NEXT_CACHE = CACHE_NAME + '-next'; // تثبيت نسخة جديدة دون لمس العاملة / installing a new version without touching the working one
@@ -56,7 +56,7 @@ const APP_SHELL = [
   'utils/dates.js', 'utils/html.js', 'utils/station-query.js', 'utils/text-input.js',
   'services/api-client.js', 'services/connection.js', 'services/direction-tracker.js', 'services/fresh-start.js', 'services/nav-camera.js', 'services/navigation.js',
   'services/offline-map.js', 'services/osrm.js', 'services/pwa.js', 'services/session.js', 'services/profile-cache.js', 'services/settings-lists.js',
-  'services/shift-rotation.js', 'services/station-search.js', 'services/stations-db.js', 'services/stations-sync.js', 'services/my-location.js', 'services/theme.js', 'services/load-guard.js', 'services/usage-log.js',
+  'services/shift-rotation.js', 'services/station-search.js', 'services/stations-db.js', 'services/stations-sync.js', 'services/done-tone.js', 'services/my-location.js', 'services/theme.js', 'services/load-guard.js', 'services/usage-log.js',
   'services/timing.js', 'services/webauthn-client.js',
   'components/add-edit-station.js', 'components/admin-dashboard.js', 'components/admin-detail.js', 'components/app-header.js', 'components/bottom-nav.js', 'components/station-details.js', 'components/stations-list.js', 'components/district-labels.js', 'components/more-menu.js',
   'components/auth-form.js', 'components/cabinets-tool.js', 'components/connection-status.js', 'components/contact-admin.js', 'components/delete-station.js',

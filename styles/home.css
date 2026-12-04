@@ -338,13 +338,18 @@ body.home-page[data-view="map"]:not(.nav-full) .view-map .top-content-area{top:c
 @property --ms-a{syntax:'<angle>';inherits:false;initial-value:0deg;}
 .map-status[data-tone]{position:relative;border-width:2px;border-style:solid;}
 .map-status[data-tone="ready"]{border-color:var(--st-green);}
+/* (4 ديسمبر، طلب محمد) نص الحالة بلون الإطار: أخضر غامق «تم التحديث»، بني غامق «نسخة جديدة» — the status text in the frame color */
+.map-status[data-tone="ready"] > span{color:var(--st-green-ink);}
+.map-status[data-tone="pending"] > span{color:var(--st-brown-ink);}
 .map-status[data-tone="failed"]{border-color:var(--st-red);}
 .map-status[data-tone="pending"]{border-color:var(--st-brown);border-style:dashed;}
 .map-status[data-tone="loading"]{border-color:var(--st-green-bg);animation:msPulse 1.6s ease-in-out infinite;}
-.map-status[data-tone="loading"]::before{content:'';position:absolute;inset:-2px;border-radius:inherit;padding:2px;pointer-events:none;
-  background:conic-gradient(from var(--ms-a),transparent 0deg 230deg,var(--st-green) 315deg,#C9F7E4 340deg,transparent 360deg);
+/* (4 ديسمبر، طلب محمد) الضوء أوضح: حافة 3px، ذيل أطول، رأس أبيض ساطع وتوهج — a clearer light: 3px, a longer tail, a bright head, a glow */
+.map-status[data-tone="loading"]::before{content:'';position:absolute;inset:-2px;border-radius:inherit;padding:3px;pointer-events:none;
+  background:conic-gradient(from var(--ms-a),transparent 0deg 170deg,rgba(43,196,138,0.35) 230deg,var(--st-green) 310deg,#FFFFFF 345deg,transparent 360deg);
   -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;
-  animation:msSpin 1.6s linear infinite;}
+  filter:drop-shadow(0 0 3px var(--st-green)) drop-shadow(0 0 6px rgba(43,196,138,0.6));
+  animation:msSpin 1.4s linear infinite;}
 @keyframes msSpin{to{--ms-a:360deg;}}
 @keyframes msPulse{50%{border-color:var(--st-green);}} /* احتياط لمتصفح بلا @property / a fallback without @property */
 @media (prefers-reduced-motion:reduce){
@@ -416,6 +421,18 @@ body:not(.nav-full) .view-map .toolbar-btn[data-nearby].active,body:not(.nav-ful
 .ssb-head-cab.active{background:var(--cab);border-color:var(--cab);color:#fff;}
 .ssb-mode.ssb-cab{font-family:'JetBrains Mono',monospace;font-weight:800;}
 .ssb-mode.ssb-cab.active{background:var(--cab);border-color:var(--cab);color:#fff;}
+/* (4 ديسمبر، طلب محمد — الإصدار 8) التوزيع أخضر والتحويل أزرق (كانا بلون واحد)، والسكينة العادية BS أفتح والسمارت LBS أغمق؛
+   وفي الجوال «توزيع» و«تحويل» بلا كلمة «محطات» المقطوعة.
+   Distribution green, substations blue (they shared one color); BS lighter, LBS darker; on phones the short labels */
+.ssb-head-dist{color:var(--dist);}
+.ssb-head-sub{color:var(--sub);}
+.ssb-head-dist.active,.ssb-mode.ssb-dist.active{background:var(--dist);border-color:var(--dist);color:#fff;}
+.ssb-head-sub.active,.ssb-mode.ssb-sub.active{background:var(--sub);border-color:var(--sub);color:#fff;}
+.ssb-mode[data-mode="BS"]{color:var(--sw-bs);}
+.ssb-mode[data-mode="LBS"]{color:var(--sw-lbs);}
+.ssb-mode.ssb-sw[data-mode="BS"].active{background:var(--sw-bs);border-color:var(--sw-bs);color:#fff;}
+.ssb-mode.ssb-sw[data-mode="LBS"].active{background:var(--sw-lbs);border-color:var(--sw-lbs);color:#fff;}
+@media (max-width:440px){.ssb-long{display:none;}}
 
 /* (19 نوفمبر، قرار محمد) شاشة «البيانات» = بطاقة البيانات المؤقتة وحدها (والتاريخ أعلاها)
    The data screen = the cached-data card alone (with the date above it) */

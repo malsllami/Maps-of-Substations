@@ -91,6 +91,9 @@ body.admin-page header{position:sticky;top:0;z-index:20;}
 .ops-pill-sw .ops-sw-split span{font-size:12px;font-weight:700;color:var(--text-primary);}
 .ops-pill-sw .ops-sw-split b{display:inline;font-size:16px;color:var(--c-sw-fg);margin-inline-start:4px;}
 .ops-pill-sw .ops-sw-split i{width:1px;height:18px;background:var(--c-sw-line);}
+/* (4 ديسمبر، طلب محمد) العادية أفتح والسمارت أغمق للتفرقة — BS lighter, LBS darker to tell them apart */
+.ops-pill-sw .ops-sw-split .ops-sw-bs b{color:var(--sw-bs);}
+.ops-pill-sw .ops-sw-split .ops-sw-lbs b{color:var(--sw-lbs);}
 /* (19 نوفمبر) صف كبائن التوزيع بنفسجي — the cabinets row, purple */
 .ops-pill-cab{margin-top:10px;border-color:var(--c-cab-line);background:var(--c-cab-bg);gap:6px;}
 .ops-pill-cab .ops-sw-head{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;}
@@ -266,3 +269,14 @@ body.admin-page header{position:sticky;top:0;z-index:20;}
 .prob-side{display:flex;flex-direction:column;align-items:flex-end;gap:3px;font-size:11px;color:var(--text-secondary);white-space:nowrap;}
 .prob-level{font-weight:800;color:var(--prob-c);font-size:11.5px;}
 @media (max-width:420px){.prob-row{flex-direction:column;}.prob-side{flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px;white-space:normal;}}
+
+/* (4 ديسمبر، طلب محمد — الإصدار 8) نسخ الأخطاء وإخفاؤها من اللوحة — copying errors and hiding them from the dashboard */
+.prob-tools{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-start;margin:4px 0 8px;}
+.prob-tools:empty{display:none;}
+.prob-tool,.prob-act{font-family:inherit;font-weight:700;cursor:pointer;border-radius:10px;border:1px solid var(--border-strong);background:var(--bg-card);color:var(--text-primary);}
+.prob-tool{min-height:34px;padding:0 12px;font-size:12.5px;}
+.prob-acts{display:inline-flex;gap:6px;flex-wrap:wrap;}
+.prob-act{min-height:30px;padding:0 10px;font-size:11.5px;}
+.prob-side .prob-acts{margin-top:4px;justify-content:flex-end;}
+.alert-item .prob-acts{margin-inline-start:4px;}
+.prob-tool:active,.prob-act:active{transform:scale(.97);}
