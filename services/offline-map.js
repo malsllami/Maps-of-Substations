@@ -52,15 +52,40 @@
           if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta', { keyPath: 'key' });
           if (!d.objectStoreNames.contains('chunks')) d.createObjectStore('chunks');
         };
-        req.onsuccess = function () { const d = req.result; d.onversionchange = function () { d.close(); dbPromise = null; }; resolve(d); };
+        req.onsuccess = function () {
+          const d = req.result, mine = dbPromise;
+          d.onversionchange = function () { d.close(); dbPromise = null; };
+          d.onclose = function () { if (dbPromise === mine) dbPromise = null; }; // أغلقه النظام / closed by the system
+          resolve(d);
+        };
         req.onerror = function () { reject(req.error); };
       });
       dbPromise.catch(function () { dbPromise = null; });
     }
     return dbPromise;
   }
+  /* (5 ديسمبر) نفس حماية services/stations-db.js: سفاري يقطع اتصال IndexedDB بعد الخلفية فيبقى المحفوظ ميتًا؛ لهذا الخطأ فقط
+   * يُغلق ويُفتح اتصال جديد وتُعاد العملية مرة واحدة. Same guard as stations-db.js: a dead connection after the background ←
+   * drop it, reopen, retry once (that error only). */
+  const STALE_RE = /in-progress transaction|server lost|connection is closing|database connection/i;
+  function isStale_(e) { return !!e && (e.name === 'InvalidStateError' || e.name === 'TransactionInactiveError' || STALE_RE.test(String(e.message || ''))); }
+  function dropDb_() {
+    const p = dbPromise; dbPromise = null;
+    if (p) p.then(function (d) { try { d.close(); } catch (e) { /* مغلق أصلًا / already closed */ } }, function () {});
+  }
+  function withDb_(fn) {
+    return db_().then(fn).catch(function (e) {
+      if (!isStale_(e)) throw e;
+      dropDb_();
+      return db_().then(fn);
+    });
+  }
+  /* قراءة واحدة من مخزن — one read from a store */
+  function getOne_(store, method, arg) {
+    return withDb_(function (d) { const os = d.transaction(store).objectStore(store); return value_(arg === undefined ? os[method]() : os[method](arg)); });
+  }
   function tx_(stores, mode, fn) {
-    return db_().then(function (d) {
+    return withDb_(function (d) {
       return new Promise(function (resolve, reject) {
         const t = d.transaction(stores, mode);
         let out;
@@ -73,18 +98,17 @@
   function value_(req) { return new Promise(function (res, rej) { req.onsuccess = function () { res(req.result); }; req.onerror = function () { rej(req.error); }; }); }
   function range_(version) { return global.IDBKeyRange.bound(version + ':', version + ':￿'); }
 
-  function getRecord_() { return db_().then(function (d) { return value_(d.transaction('meta').objectStore('meta').get(MAP_KEY)); }).then(function (r) { return r || null; }); }
+  function getRecord_() { return getOne_('meta', 'get', MAP_KEY).then(function (r) { return r || null; }); }
   function putRecord_(rec) { return tx_(['meta'], 'readwrite', function (t) { t.objectStore('meta').put(Object.assign({}, rec, { key: MAP_KEY })); }); }
   function chunkIndexes_(version) {
-    return db_().then(function (d) { return value_(d.transaction('chunks').objectStore('chunks').getAllKeys(range_(version))); })
+    return getOne_('chunks', 'getAllKeys', range_(version))
       .then(function (keys) { return keys.map(function (k) { return Number(String(k).split(':')[1]); }); });
   }
   function removeVersion_(version) { return tx_(['chunks'], 'readwrite', function (t) { t.objectStore('chunks').delete(range_(version)); }); }
 
   /* حذف أجزاء أي إصدار ليس المعتمد ولا الجاري — Delete parts of any version that is neither committed nor in progress */
   async function cleanOrphans_(keep) {
-    const d = await db_();
-    const keys = await value_(d.transaction('chunks').objectStore('chunks').getAllKeys());
+    const keys = await getOne_('chunks', 'getAllKeys');
     const stale = {};
     keys.forEach(function (k) { const v = String(k).split(':')[0]; if (keep.indexOf(v) === -1) stale[v] = true; });
     for (const v of Object.keys(stale)) await removeVersion_(v);
@@ -138,7 +162,7 @@
 
   // ===== السجلان: الإصدارات المكتملة وأحداث التنزيل — The two logs: completed versions and download events =====
   function readLog_(key) {
-    return db_().then(function (d) { return value_(d.transaction('meta').objectStore('meta').get(key)); }).then(function (r) { return (r && r.entries) || []; });
+    return getOne_('meta', 'get', key).then(function (r) { return (r && r.entries) || []; });
   }
   async function appendLog_(key, entry) {
     try {
@@ -303,9 +327,8 @@
 
   async function readAll_(version, total) {
     const n = chunkCount_(total), out = new Uint8Array(total);
-    const d = await db_();
     for (let i = 0; i < n; i++) {
-      const buf = await value_(d.transaction('chunks').objectStore('chunks').get(version + ':' + i));
+      const buf = await getOne_('chunks', 'get', version + ':' + i);
       if (!buf) throw new Error('جزء مفقود');
       if (i * CHUNK_BYTES + buf.byteLength > total) throw new Error('جزء أطول من المتوقع');
       out.set(new Uint8Array(buf), i * CHUNK_BYTES);
@@ -335,8 +358,7 @@
           const i = Math.floor(pos / CHUNK_BYTES);
           let part = parts.get(i);
           if (!part) {
-            const d = await db_();
-            const buf = await value_(d.transaction('chunks').objectStore('chunks').get(version + ':' + i));
+            const buf = await getOne_('chunks', 'get', version + ':' + i);
             if (!buf) throw new Error('جزء مفقود من الخريطة المحفوظة');
             part = new Uint8Array(buf); parts.set(i, part);
           }

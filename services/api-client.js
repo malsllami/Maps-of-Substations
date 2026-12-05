@@ -7,6 +7,8 @@
  *   ويُلغى الآخر. القراءة لا تغيّر بيانات فتكرارها آمن. فشل الاثنين ← خطأ.
  * - الكتابة بمفتاح عملية (opKey): بلا رد سليم ← إعادة الإرسال بنفس المفتاح بعد 5 ث ثم 8 ث — الخادم يرجع نتيجة التنفيذ
  *   الأول بلا تكرار. رد الخادم بخطأ صريح نهائي ولا يُعاد. والجهاز بلا إنترنت فعلًا ← لا تُرسل أصلًا.
+ *   (5 ديسمبر) فشل فوري (أقل من 1.5 ث) أو محاولة مرّت بالخلفية/النوم ← الإعادة تنتظر جاهزية الشبكة أولًا (ping ناجح، بحد 30 ث):
+ *   شبكة الآيفون بعد رجوع طويل من الخلفية تحتاج ثواني، والإعادة الفورية كانت تفشل «Load failed» فيُطلب من العضو التحقق.
  * - غير ذلك (verifyAssertion برمز لمرة واحدة، الحذف، لوحة المدير…): طلب واحد.
  * - «رد سليم» = JSON من خادمنا يحمل success أو error أو found؛ غيره (صفحة 404، {"status":"ok"}…) ليس ردًا.
  * - رد الخادم بخطأ يُعاد للمستدعي كما هو (لا يُبتلع)، وفشل الشبكة يُرمى خطأً (ApiError) — ولا يُخرج المستخدم أبدًا.
@@ -144,10 +146,31 @@
     });
   }
 
+  /* هل فشلت المحاولة بطريقة تعني أن الشبكة لم تجهز بعد؟ فشل فوري، أو مرّت بالخلفية/النوم — did it fail as if the network isn't ready? */
+  const INSTANT_FAIL_MS = 1500;
+  function needsNetWait_(a) { return !!a && (a.hiddenDuring || (typeof a.ms === 'number' && a.ms < INSTANT_FAIL_MS)); }
+  /* انتظار جاهزية الشبكة: ping «مُدار» (لا يُسجَّل فشله) كل 3 ث بحد 30 ث ← الثواني المنتظرة، أو null إن لم تجهز
+   * Wait for the network: a managed ping (its failure isn't logged) every 3 s, 30 s max ← seconds waited, or null */
+  async function waitNetwork_() {
+    const start = Date.now(), max = T.NET_READY_WAIT_MS || 30000, every = T.NET_READY_PROBE_MS || 3000;
+    for (let n = 0, most = Math.ceil(max / every); n < most && Date.now() - start < max; n++) { // بحد الوقت وعدد الفحوص / capped by time and probe count
+      const ctl = new global.AbortController(); ctl.signal.__secManaged = true;
+      const cut = global.setTimeout(function () { ctl.abort(); }, T.NET_READY_PROBE_TIMEOUT_MS || 6000);
+      try { await once_({ action: 'ping' }, ctl); return Math.round((Date.now() - start) / 1000); }
+      catch (e) { /* لم تجهز بعد / not ready yet */ }
+      finally { global.clearTimeout(cut); }
+      await delay_(every);
+    }
+    return null;
+  }
+
   /* الكتابة بنفس مفتاح العملية: إعادة فقط عند غياب رد سليم — A write with the same operation key: resent only without a valid reply */
   async function write_(action, body, onRetry) {
-    const attempts = [];
-    const record = function (outcome, confirmed) { const c = global.SecConnection; if (c && c.reportWrite) c.reportWrite(action, attempts, outcome, !!confirmed); };
+    const attempts = [], waits = [];
+    const record = function (outcome, confirmed) {
+      const c = global.SecConnection;
+      if (c && c.reportWrite) c.reportWrite(action, attempts, outcome + (waits.length ? ' | انتظار جاهزية الشبكة: ' + waits.join('، ') : ''), !!confirmed);
+    };
     const delays = T.SAVE_RETRY_DELAYS_MS;
     for (let i = 0; ; i++) {
       const controller = new global.AbortController();
@@ -165,6 +188,11 @@
         }
         if (onRetry) { try { onRetry(i + 1); } catch (e) { /* الواجهة لا توقف الحفظ / the UI never stops the save */ } }
         await delay_(delays[i]);
+        // (5 ديسمبر) الشبكة لم تجهز بعد (رجوع من الخلفية) ← ننتظرها قبل الإعادة بنفس المفتاح — not ready ← wait before resending
+        if (needsNetWait_(attempts[attempts.length - 1])) {
+          const sec = await waitNetwork_();
+          waits.push(sec === null ? 'لم تجهز خلال ' + Math.round((T.NET_READY_WAIT_MS || 30000) / 1000) + ' ث' : sec + ' ث');
+        }
       }
     }
   }
