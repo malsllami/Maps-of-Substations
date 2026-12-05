@@ -33,7 +33,7 @@
   const hadController = !!(sw && sw.controller); // هل كان عامل يتحكم بالصفحة عند فتحها؟ / was a worker controlling the page when it opened?
   let state = { supported: !!sw, status: sw ? 'idle' : 'unsupported', error: null, installable: false, installed: false };
   let deferredPrompt = null; // حدث التثبيت المؤجل — صالح لاستخدام واحد / the deferred install event — single use
-  let registration = null, registering = null, reloading = false;
+  let registration = null, registering = null, reloading = false, lastFoundAt = 0;
   const listeners = [];
 
   function set_(patch) {
@@ -51,6 +51,7 @@
     reg.addEventListener('updatefound', function () {
       const worker = reg.installing;
       if (!worker) return;
+      lastFoundAt = Date.now(); // (الإصدار 9) بدأ تنزيل نسخة جديدة / a new version started downloading
       set_({ status: 'update-installing' });
       worker.addEventListener('statechange', function () {
         if (worker.state === 'installed') set_({ status: sw.controller ? 'update-ready' : 'registered' }); // أول تثبيت ليس «تحديثًا» / a first install isn't an "update"
@@ -68,6 +69,8 @@
       registration = reg;
       set_({ status: 'registered' });
       watch_(reg);
+      // (الإصدار 9) فحص فور الفتح — a check right after opening
+      if (sw.controller && typeof global.setTimeout === 'function') global.setTimeout(function () { lastCheckAt = Date.now(); checkForUpdate(); }, STARTUP_CHECK_DELAY_MS);
       return reg;
     }).catch(function (err) {
       registering = null; // يُسمح بمحاولة لاحقة / a later attempt is allowed
@@ -131,6 +134,76 @@
     if (global.document && typeof global.document.addEventListener === 'function') {
       global.document.addEventListener('visibilitychange', function () { if (global.document.visibilityState === 'visible') periodicCheck_(); });
     }
+  }
+
+  // ===== (5 ديسمبر، قرار محمد — الإصدار 9) التحديث الإجباري المضمون — the guaranteed forced update =====
+  // 1) فحص فور كل فتح (الآيفون يحذف النسخة المنتظرة عند إغلاق التطبيق، فلا يُنتظر الفحص الدوري).
+  // 2) ensureLatest(): حين يقول الخادم إن الجهاز أقدم (OUTDATED أو أحدث إصدار > إصدار الصفحة) ← فحص فوري.
+  // 3) فشل التنزيل مرتين متتاليتين والجهاز ما زال أقدم ← إصلاح ذاتي: إلغاء عامل الخدمة وحذف نسخة ملفات الموقع فقط ثم تحميل
+  //    من الشبكة (الدخول ونسخة المحطات والخريطة المحمّلة لا تُمس)، مرة واحدة كل 10 دقائق بلا حلقة، ويُسجَّل السبب.
+  // 1) a check on every open; 2) ensureLatest() when the server says the device is older ← an immediate check;
+  // 3) two failed downloads in a row while still older ← self-repair: unregister and drop the site-files cache only, then load
+  //    from the network (session, stations copy and offline map untouched), once per 10 minutes, no loop; the reason is logged.
+  const STARTUP_CHECK_DELAY_MS = 3000, ENSURE_GAP_MS = 60 * 1000, REPAIR_AFTER_FAILS = 2, REPAIR_GUARD_MS = 10 * 60 * 1000;
+  const REPAIR_KEY = RELOAD_KEY + '-repair';
+  let installFails = 0, lastEnsureAt = 0, behind = false, noNewer = false; // noNewer: لا أحدث منشور حتى إعادة الفتح / none newer published until reopened
+  function report_(message, details) {
+    try { if (global.SecConnection && global.SecConnection.reportEvent) global.SecConnection.reportEvent('client/update-fail', message, details); } catch (e) { /* لا شيء / nothing */ }
+  }
+  function repairedRecently_() {
+    try { return Date.now() - Number(global.localStorage.getItem(REPAIR_KEY) || 0) < REPAIR_GUARD_MS; } catch (e) { return true; }
+  }
+  /* إصلاح ذاتي — self-repair */
+  function selfRepair_(reason) {
+    if (reloading || repairedRecently_()) return false;
+    reloading = true;
+    try { global.localStorage.setItem(REPAIR_KEY, String(Date.now())); } catch (e) { /* محظور / blocked */ }
+    report_('تحديث إجباري: إصلاح ذاتي بعد فشل تنزيل الإصدار الجديد ' + REPAIR_AFTER_FAILS + ' مرات', 'إصدار الصفحة: ' + (global.SEC2_RELEASE || '—') + ' | السبب: ' + reason);
+    set_({ status: 'reloading' });
+    const prefix = CONFIG.STORAGE_PREFIX + 'shell-'; // ذاكرات ملفات الموقع فقط / the site-files caches only
+    const drop = global.caches ? global.caches.keys().then(function (names) {
+      return Promise.all(names.filter(function (n) { return n.indexOf(prefix) === 0; }).map(function (n) { return global.caches.delete(n); }));
+    }) : Promise.resolve();
+    const unreg = registration ? registration.unregister() : Promise.resolve();
+    // مهلة الإرسال لسجل الأخطاء ثم التحميل — a moment for the error row to leave, then the reload
+    Promise.all([drop, unreg]).catch(function () {}).then(function () { global.setTimeout(function () { global.location.reload(); }, 1500); });
+    return true;
+  }
+  function onInstallFail_(why) {
+    installFails++;
+    if (behind && installFails >= REPAIR_AFTER_FAILS) selfRepair_(why);
+    else if (behind) { lastEnsureAt = 0; global.setTimeout(function () { ensureLatest(); }, 5000); } // محاولة ثانية بعد 5 ث / a second try after 5 s
+  }
+  /* الخادم يقول إن هذا الجهاز أقدم ← فحص فوري (مرة كل دقيقة على الأكثر) — the server says this device is older ← check now */
+  function ensureLatest(latestRelease) {
+    const mine = Number(global.SEC2_RELEASE) || 0;
+    if (noNewer || (latestRelease !== undefined && !(Number(latestRelease) > mine))) return false;
+    behind = true;
+    if (!state.behind) set_({ behind: true }); // شاشة القفل حتى يكتمل التحديث / the lock screen until the update completes
+    if (!registration || state.status === 'update-ready' || state.status === 'update-installing' || state.status === 'reloading') return false;
+    if (Date.now() - lastEnsureAt < ENSURE_GAP_MS) return false;
+    lastEnsureAt = Date.now();
+    const startedAt = Date.now();
+    registration.update().then(function () {
+      // لا نسخة جديدة تنزل ولا تنتظر: sw.js المنشور مطابق لهذا الجهاز ← لا إصدار أحدث منشور فعلًا (مثلًا «أقل نسخة مسموحة» أكبر من
+      // المنشور): يُفك القفل ولا إصلاح ذاتي، ويُسجَّل للمدير. فشل التنزيل الحقيقي يصل برسالة SW_INSTALL_FAILED.
+      // nothing installing or waiting: the published sw.js matches this device ← no newer release is really published (e.g. the
+      // lowest allowed is above it): unlock, no self-repair, logged for the admin. A real download failure arrives as SW_INSTALL_FAILED.
+      global.setTimeout(function () {
+        if (lastFoundAt >= startedAt || registration.installing || registration.waiting || state.status === 'reloading') return;
+        behind = false; noNewer = true; set_({ behind: false });
+        report_('تحديث إجباري: الخادم يطلب إصدارًا أحدث من المنشور على الموقع', 'إصدار الصفحة: ' + (global.SEC2_RELEASE || '—') + ' | المطلوب: ' + (latestRelease || 'OUTDATED') + ' — راجع خانة «أقل نسخة مسموحة»');
+      }, 2000);
+    }, function (err) { onInstallFail_('تعذّر فحص التحديث: ' + String(err && err.message || err)); });
+    return true;
+  }
+  if (sw) {
+    sw.addEventListener('message', function (ev) {
+      const d = ev && ev.data;
+      if (!d || d.type !== 'SW_INSTALL_FAILED') return;
+      report_('فشل تنزيل الإصدار ' + (d.release || '—') + ' على الجهاز', 'إصدار الصفحة: ' + (global.SEC2_RELEASE || '—') + ' | ' + String(d.error || '').slice(0, 200));
+      onInstallFail_(String(d.error || ''));
+    });
   }
 
   function recentlyReloaded_() {
@@ -214,7 +287,7 @@
   global.SecPWA = {
     register: register, checkForUpdate: checkForUpdate, applyUpdate: applyUpdate, onChange: onChange,
     // (28 نوفمبر، طلب محمد) فحص الإصدار من التحديث التلقائي للمحطات بحد أدنى 5 دقائق بين فحصين — from the automatic stations update
-    checkIfDue: periodicCheck_,
+    checkIfDue: periodicCheck_, ensureLatest: ensureLatest,
     activeBuild: activeBuild, waitingBuild: waitingBuild, pageBuild: function () { return global.SEC2_BUILD || null; },
     waitingRelease: waitingRelease, pageRelease: function () { return global.SEC2_RELEASE || null; }, versionInfo: versionInfo,
     state: function () { return state; },

@@ -35,7 +35,12 @@
     OPENING: 'اكتمل التفعيل، جارٍ الفتح…',
     RETRY: 'لم يكتمل التفعيل، أعد المحاولة',
     READY: 'معتمدة',
-    RELEASE: 'الإصدار'
+    RELEASE: 'الإصدار',
+    // (5 ديسمبر، قرار محمد — الإصدار 9) شاشة القفل: الجهاز أقدم من الإصدار المطلوب ← كل المميزات متوقفة حتى يكتمل التحديث
+    LOCK_TITLE: 'تحديث إجباري',
+    LOCK_TEXT: 'نسختك أقدم من الإصدار المطلوب، وتتوقف كل المميزات حتى يكتمل التحديث. جارٍ تنزيل الإصدار الجديد…',
+    LOCK_HINT: 'إن طال الانتظار: تأكد من الاتصال، ثم اضغط «إعادة المحاولة».',
+    LOCK_RETRY: 'إعادة المحاولة'
   };
   const ACTIVATE_WAIT_MS = 20000; // مهلة تفعيل النسخة الجديدة قبل عرض إعادة المحاولة / activation limit before offering a retry
 
@@ -212,6 +217,7 @@
       card.hidden = false;
       void card.offsetHeight; // حساب التخطيط ثم الظهور / layout, then appear
       card.classList.add('show');
+      if (lock) { lock.remove(); lock = null; } // البطاقة تحل محل شاشة القفل / the card replaces the lock screen
     }
     function hide() {
       showSeq++;
@@ -220,7 +226,28 @@
     }
     function maybeShow_() { if (pwa.state().status === 'update-ready') show(); }
 
-    const off = pwa.onChange(function (s) { if (s.status === 'update-ready') show(); });
+    /* (الإصدار 9) شاشة القفل أثناء تنزيل التحديث الإجباري؛ تُستبدل بالبطاقة حين تجهز النسخة — the lock screen while the forced
+       update downloads; the card replaces it once the version is ready */
+    let lock = null;
+    function lock_(s) {
+      const need = !!(s && s.behind) && s.status !== 'update-ready' && !(el && !el.hidden);
+      if (!need) { if (lock) { lock.remove(); lock = null; } return; }
+      if (lock) return;
+      doc.body.insertAdjacentHTML('beforeend',
+        '<div class="upd-screen show" data-role="upd-lock" role="alertdialog" aria-modal="true" aria-labelledby="updLockTitle">' +
+          '<div class="upd-body">' +
+            '<div class="upd-hero-ring"><img class="upd-hero" src="assets/icon-192.png" alt="D.S.Maps"></div>' +
+            '<h2 class="upd-title" id="updLockTitle">' + MSG.LOCK_TITLE + '</h2><div class="upd-glow-line" aria-hidden="true"></div>' +
+            '<section class="upd-new"><ul class="upd-notes"><li><span>' + MSG.LOCK_TEXT + '</span></li><li><span>' + MSG.LOCK_HINT + '</span></li></ul></section>' +
+          '</div>' +
+          '<button type="button" class="upd-now" data-act="lock-retry">' + ICON.download + '<span>' + MSG.LOCK_RETRY + '</span></button>' +
+        '</div>');
+      lock = doc.querySelector('[data-role="upd-lock"]');
+      lock.querySelector('[data-act="lock-retry"]').addEventListener('click', function () { global.location.reload(); });
+    }
+
+    const off = pwa.onChange(function (s) { if (s.status === 'update-ready') show(); lock_(s); });
+    lock_(pwa.state());
     maybeShow_();
     /* إخفاء مؤقت لصالح لوحة أخرى — ليس تأجيلًا ولا تفعيلًا — a temporary hide for another sheet: not a postpone, not an update */
     function suspend() { suspended = true; hide(); }

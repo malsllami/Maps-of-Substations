@@ -33,8 +33,8 @@ importScripts('config/الإعدادات.js');
 // يصل للأجهزة. لا يُعدَّل يدويًا: خطاف pre-commit يحدّثه مع كل commit فيه ملف موقع، واختبار البوابة test_sw_build.js يتحقق.
 // The build stamp: a browser detects a new version only when this file or the config changes; any other site file alone never
 // reaches devices. Not edited by hand: the pre-commit hook updates it on every commit with a site file; the gate verifies.
-const SW_RELEASE = 8; // (8 نوفمبر) رقم الإصدار المتسلسل = SEC2_RELEASE في config/النسخة.js، ويقرؤه الخادم من هنا / the release number, read by the server from here
-const SW_BUILD = '20261205-164731';
+const SW_RELEASE = 9; // (8 نوفمبر) رقم الإصدار المتسلسل = SEC2_RELEASE في config/النسخة.js، ويقرؤه الخادم من هنا / the release number, read by the server from here
+const SW_BUILD = '20261205-181658';
 const CONFIG = self.SEC2_CONFIG;
 const CACHE_NAME = CONFIG.SHELL_CACHE_NAME;
 const NEXT_CACHE = CACHE_NAME + '-next'; // تثبيت نسخة جديدة دون لمس العاملة / installing a new version without touching the working one
@@ -89,42 +89,73 @@ async function fetchOk_(url, init) {
 
 /* التثبيت: ملفات الموقع كلها أو لا شيء، في ذاكرة منفصلة؛ المكتبات بأفضل جهد
    Install: all site files or nothing, into a separate cache; libraries best effort */
+/* (5 ديسمبر، الإصدار 9) جلب ملف بثلاث محاولات (بعد 1 ث ثم 3 ث): انقطاع لحظي بعد رجوع الآيفون من الخلفية لا يُفشل التثبيت كله
+ * Fetch one file with three attempts (after 1 s then 3 s): a momentary drop after the iPhone returns from the background
+ * no longer fails the whole install */
+const INSTALL_RETRY_DELAYS_MS = [1000, 3000];
+async function fetchRetry_(url, init) {
+  for (let i = 0; ; i++) {
+    try { return await fetchOk_(url, init); } catch (err) {
+      if (i >= INSTALL_RETRY_DELAYS_MS.length) throw err;
+      await new Promise((r) => setTimeout(r, INSTALL_RETRY_DELAYS_MS[i]));
+    }
+  }
+}
+/* (5 ديسمبر، الإصدار 9) 6 ملفات في وقت واحد بدل 141 دفعة واحدة — أخف على شبكة الجوال وعلى سفاري
+ * 6 files at a time instead of all 141 at once — lighter on mobile networks and on Safari */
+const INSTALL_PARALLEL = 6;
+async function fetchAll_(urls) {
+  const out = new Array(urls.length);
+  let n = 0;
+  async function lane() { while (n < urls.length) { const i = n++; out[i] = [urls[i], await fetchRetry_(urls[i], { cache: 'reload' })]; } }
+  await Promise.all(Array.from({ length: INSTALL_PARALLEL }, lane));
+  return out;
+}
+/* (الإصدار 9) إبلاغ الصفحات بفشل التثبيت وسببه لتسجيله في «سجل الأخطاء» — tell the pages the install failed and why */
+async function tellInstallFailed_(err) {
+  try {
+    const list = await self.clients.matchAll({ includeUncontrolled: true, type: 'window' });
+    list.forEach((c) => c.postMessage({ type: 'SW_INSTALL_FAILED', release: SW_RELEASE, build: SW_BUILD, error: String(err && (err.name + ': ' + err.message) || err) }));
+  } catch (e) { /* لا شيء / nothing */ }
+}
+
 async function install_() {
   await caches.delete(NEXT_CACHE); // بقايا تثبيت سابق فشل / leftovers of an earlier failed install
   try {
-    const shell = await Promise.all(APP_SHELL.map((url) => fetchOk_(url, { cache: 'reload' }).then((res) => [url, res])));
+    const shell = await fetchAll_(APP_SHELL);
     const next = await caches.open(NEXT_CACHE);
     await Promise.all(shell.map(([url, res]) => next.put(url, res)));
     await Promise.allSettled(CDN_ASSETS.map((url) => fetchOk_(url, { mode: 'cors' }).then((res) => next.put(url, res))));
   } catch (err) {
     await caches.delete(NEXT_CACHE).catch(() => {});
     console.warn('فشل تثبيت النسخة ' + SW_BUILD + ' / install failed:', err);
+    await tellInstallFailed_(err);
     throw err; // التثبيت يفشل والنسخة العاملة تبقى / the install fails, the working version stays
   }
 }
 
-/* (4 ديسمبر، قرار محمد — الإصدار 8) هل العامل النشط من كود ما قبل 8 نوفمبر (بلا رقم نسخة)؟ ذلك الكود لا يعرف البطاقة الإجبارية
- * ولا يجيب GET_SW_BUILD؛ فلا جواب خلال المهلة ← قديم. بلا عامل نشط (أول تثبيت) ← لا.
- * Is the active worker from pre-8-Nov code (no version number)? That code has no forced card and never answers GET_SW_BUILD;
- * no answer within the timeout ← old. No active worker (first install) ← no. */
+/* (5 ديسمبر، قرار محمد — الإصدار 9) التحديث الإجباري المضمون: فوق عامل أقدم من الإصدار 9 (أو بلا رقم، كود ما قبل 8 نوفمبر)
+ * يتولى العامل الجديد فور اكتمال تثبيته بلا انتظار ضغط البطاقة، وصفحة ذلك الكود تعيد تحميل نفسها عند تغيّر العامل (أمر موجود
+ * فيها منذ أكتوبر)، فيتحدّث الجهاز وحده. السبب: الإصدارات حتى 8 قد تفقد البطاقة (الآيفون يحذف النسخة المنتظرة عند إغلاق التطبيق
+ * وكودها لا يفحص عند الفتح). من الإصدار 9 فما فوق: البطاقة الإجبارية كما هي (لا تقطع ملاحة ولا حفظًا).
+ * The guaranteed forced update: over a worker older than release 9 (or with no number) the new worker takes over right after
+ * a complete install with no card tap, and that code's page reloads itself on the worker change, so the device updates alone.
+ * From release 9 on: the mandatory card as it is (never interrupts navigation or a save). */
+const FORCE_TAKEOVER_BELOW = 9;
 const OLD_WORKER_TIMEOUT_MS = 5000;
-function activeIsUnversioned_() {
+function activeRelease_() { // رقم إصدار العامل النشط، 0 لعامل بلا رقم، null بلا عامل نشط — the active worker's release
   const active = self.registration && self.registration.active;
-  if (!active) return Promise.resolve(false);
+  if (!active) return Promise.resolve(null);
   return new Promise((resolve) => {
     const ch = new MessageChannel();
-    const timer = setTimeout(() => resolve(true), OLD_WORKER_TIMEOUT_MS);
-    ch.port1.onmessage = () => { clearTimeout(timer); resolve(false); };
-    try { active.postMessage({ type: 'GET_SW_BUILD' }, [ch.port2]); } catch (err) { clearTimeout(timer); resolve(false); }
+    const timer = setTimeout(() => resolve(0), OLD_WORKER_TIMEOUT_MS); // كود ما قبل 8 نوفمبر لا يجيب / pre-8-Nov code never answers
+    ch.port1.onmessage = (ev) => { clearTimeout(timer); resolve(typeof ev.data === 'number' ? ev.data : 1); }; // ختم بلا رقم = 1 / a stamp only = 1
+    try { active.postMessage({ type: 'GET_SW_RELEASE' }, [ch.port2]); } catch (err) { clearTimeout(timer); resolve(0); }
   });
 }
 
 self.addEventListener('install', (event) => {
-  // التحديث بطلب من الصفحة (البطاقة) — إلا فوق كود ما قبل 8 نوفمبر: يتولى فورًا بعد اكتمال تثبيته، وصفحته القديمة تعيد
-  // تحميل نفسها عند تغيّر العامل (أمر موجود فيها)، فيتحدّث الجهاز بلا إغلاق التطبيق ولا ضغط زر.
-  // The update on the page's request (the card) — except over pre-8-Nov code: it takes over right after a complete install,
-  // and that old page reloads itself on the worker change (it already does), so the device updates with no close or tap.
-  event.waitUntil(install_().then(() => activeIsUnversioned_()).then((old) => { if (old) return self.skipWaiting(); }));
+  event.waitUntil(install_().then(() => activeRelease_()).then((rel) => { if (rel !== null && rel < FORCE_TAKEOVER_BELOW) return self.skipWaiting(); }));
 });
 
 self.addEventListener('message', (event) => {

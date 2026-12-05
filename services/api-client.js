@@ -224,7 +224,13 @@
     if (S && S.touch) S.touch(); // كل نشاط فعلي يجدد وقت آخر نشاط / every real activity renews the last-activity time
     // نسخة قديمة بعد المهلة ← فحص التحديث فورًا فتظهر بطاقة التحديث (الرد نفسه يصل للصفحة كرسالة عادية)
     // an outdated version after the grace period ← check for the update now so the update card shows (the reply still reaches the page)
-    if (json && json.code === 'OUTDATED' && global.SecPWA && global.SecPWA.checkForUpdate) global.SecPWA.checkForUpdate();
+    // (5 ديسمبر، الإصدار 9) وأي رد فيه «أحدث إصدار» أكبر من إصدار هذه الصفحة ← تحديث إجباري فوري (فحص ping كل 3 دقائق يحمله)
+    // and any reply whose «latest release» is above this page's ← an immediate forced update (the 3-minute ping carries it)
+    const P = global.SecPWA;
+    if (json && P && P.ensureLatest) {
+      if (json.code === 'OUTDATED') P.ensureLatest();
+      else if (json.latestRelease) P.ensureLatest(json.latestRelease);
+    } else if (json && json.code === 'OUTDATED' && P && P.checkForUpdate) P.checkForUpdate();
     return json;
   }
 
