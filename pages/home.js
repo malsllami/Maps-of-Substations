@@ -216,6 +216,7 @@
       onShare: function (s) { goToStation(s); },
       // استكشاف القريبة/المغذي ← بطاقة مختصرة بسطر واحد (العدد والمسار وإنهاء العرض) — exploring ← a one-line compact card
       onChange: function (mode, count) {
+        if (mode && cabinets && cabinets.active()) cabinets.clear(); // (5 ديسمبر) «قريب»/«مغذي» يحل محل الكبائن / replaces the cabinets
         if (!card) return;
         // اسم المرشح مع العدد (مراجعة 20 أكتوبر) — the filter's name with the count
         card.setExplore(mode ? (mode === 'feeder' ? 'المغذي ' + String((current && current.feeder) || '').trim() + ' — ' + count + ' محطة' : 'قريب ' + SecStationQuery.MAP_NEARBY_KM + ' كم — ' + count + ' محطة') : null);
@@ -229,6 +230,13 @@
     // (4 ديسمبر، طلب محمد) الزر يأخذ المحطة المفتوحة مثل «قريب» و«مغذي» — the button takes the open station like «nearby» and «feeder»
     cabinets = SecCabinetsTool.mountMap(view, { stations: function () { return SYNC.state().loaded ? SYNC.stations() : null; }, isBlocked: blocked,
       getStation: function () { return current; },
+      googleMapsUrl: SecStationCard.googleMapsUrl,
+      // (5 ديسمبر، طلب محمد) عدد الكبائن في الشريط السفلي لبطاقة المحطة مثل «قريب» و«مغذي» — the count in the card's strip
+      onExplore: function (text) {
+        if (!card) return false;
+        if (text == null && nearby && nearby.active()) return true; // الشريط صار لـ«قريب»/«مغذي» / the strip now belongs to nearby
+        card.setExplore(text); global.requestAnimationFrame(layout); return true;
+      },
       onStart: function () { tools.stop(); outageMap.clear(); nearby.reset(); recentMap.clear(); },
       onNavigate: function (s) { return SecNavView.start(s); } });
     outageMap = SecOutageSearch.mountMap(view, { onStart: function () { tools.stop(); nearby.reset(); cabinets.clear(); recentMap.clear(); }, isBlocked: blocked,
@@ -271,7 +279,7 @@
       // «محطات المغذي» في اللوحة ← نفس زر «مغذي» في شريط الخريطة — the sheet's feeder card ← the toolbar's feeder button
       onFeeder: function () { const b = $('mapStage').querySelector('[data-nearby="feeder"]'); if (b) b.click(); },
       onDetails: function (s) { openDetails_(s); },
-      onEndExplore: function () { if (nearby) nearby.reset(); }
+      onEndExplore: function () { if (nearby) nearby.reset(); if (cabinets) cabinets.clear(); }
     };
   }
   function showCard_(s) {
